@@ -1,13 +1,45 @@
 @import "tailwindcss";
 
 /*
-  BWA visual system (SMK Telkom Purwokerto)
-  - Red and white, with floating glass capsules and soft layered shadows.
-  - Red belongs to the brand: main buttons, the current step, links. It is not a status.
+  BWA visual system
+  - One brand colour on white (red for the SMK Telkom Purwokerto edition, indigo for the general edition),
+    with floating glass capsules and soft layered shadows.
+  - The brand colour is for main buttons, the current step and links. It is not a status.
   - Node kinds use the four twisted-pair colours of a T568B network cable.
   - LEDs carry live status only: off = queued, amber = an agent is working,
     green = done / connected, red = blocked / unreachable.
 */
+
+
+/*
+  Brand colour channels for the places that need transparency (glow, focus rings, shadows). The SMK Telkom
+  edition is the default; html[data-edition="umum"] (set by vite.config.ts) switches everything to indigo.
+*/
+:root {
+  --brand-rgb: 228 38 44;
+  --brand-deep-rgb: 200 22 29;
+  --brand-light-rgb: 240 56 62;
+  --brand-dark-rgb: 165 20 27;
+  --brand-edge-rgb: 120 10 14;
+  --brand-shadow-rgb: 70 8 12;
+  --brand-top: #df2329;
+  --brand-tint: #fdecec;
+  --brand-tint-soft: #fdf2f2;
+}
+:root[data-edition="umum"] {
+  --color-brand: #4f46e5;
+  --color-brand-deep: #4338ca;
+  --color-brand-dark: #3730a3;
+  --brand-rgb: 79 70 229;
+  --brand-deep-rgb: 67 56 202;
+  --brand-light-rgb: 99 102 241;
+  --brand-dark-rgb: 55 48 163;
+  --brand-edge-rgb: 40 34 120;
+  --brand-shadow-rgb: 24 20 72;
+  --brand-top: #554ce8;
+  --brand-tint: #eef0ff;
+  --brand-tint-soft: #f4f4ff;
+}
 
 @theme {
   --color-paper: #ffffff;
@@ -20,16 +52,16 @@
   --color-rule: #e3e3e6;
   --color-rule-2: #efeff1;
 
-  --color-telkom: #e4262c;
-  --color-telkom-deep: #c8161d;
-  --color-telkom-dark: #a5141b;
+  --color-brand: #e4262c;
+  --color-brand-deep: #c8161d;
+  --color-brand-dark: #a5141b;
 
   --shadow-lift:
-    0 0 0 0.5px rgb(70 8 12 / 0.16), 0 1px 3px rgb(70 8 12 / 0.12), 0 8px 22px -6px rgb(70 8 12 / 0.24),
-    0 28px 56px -22px rgb(70 8 12 / 0.34);
+    0 0 0 0.5px rgb(var(--brand-shadow-rgb) / 0.16), 0 1px 3px rgb(var(--brand-shadow-rgb) / 0.12), 0 8px 22px -6px rgb(var(--brand-shadow-rgb) / 0.24),
+    0 28px 56px -22px rgb(var(--brand-shadow-rgb) / 0.34);
   --shadow-lift-high:
-    0 0 0 0.5px rgb(70 8 12 / 0.2), 0 2px 4px rgb(70 8 12 / 0.12), 0 12px 28px -6px rgb(70 8 12 / 0.3),
-    0 34px 62px -22px rgb(70 8 12 / 0.42);
+    0 0 0 0.5px rgb(var(--brand-shadow-rgb) / 0.2), 0 2px 4px rgb(var(--brand-shadow-rgb) / 0.12), 0 12px 28px -6px rgb(var(--brand-shadow-rgb) / 0.3),
+    0 34px 62px -22px rgb(var(--brand-shadow-rgb) / 0.42);
 
   --color-pair-orange: #d9632a;
   --color-pair-blue: #2a62cc;
@@ -195,11 +227,11 @@
     min-height: 100dvh;
   }
   :focus-visible {
-    outline: 2px solid var(--color-telkom-deep);
+    outline: 2px solid var(--color-brand-deep);
     outline-offset: 2px;
   }
   ::selection {
-    background: #e4262c33;
+    background: rgb(var(--brand-rgb) / 0.2);
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
@@ -221,7 +253,7 @@
   .eyebrow {
     font-size: 12.5px;
     font-weight: 650;
-    color: var(--color-telkom-deep);
+    color: var(--color-brand-deep);
   }
   .mono {
     font-family: var(--font-mono);
@@ -263,12 +295,12 @@
     cursor: not-allowed;
   }
   .btn-primary {
-    background: linear-gradient(180deg, #df2329 0%, var(--color-telkom-deep) 100%);
+    background: linear-gradient(180deg, var(--brand-top) 0%, var(--color-brand-deep) 100%);
     color: #ffffff;
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.28),
-      0 0 0 0.5px rgb(120 10 14 / 0.5),
-      0 6px 14px -6px rgb(200 22 29 / 0.7);
+      0 0 0 0.5px rgb(var(--brand-edge-rgb) / 0.5),
+      0 6px 14px -6px rgb(var(--brand-deep-rgb) / 0.7);
   }
   .btn-primary:hover:not(:disabled) {
     filter: brightness(1.07);
@@ -331,8 +363,8 @@
   }
   .field:focus {
     outline: none;
-    border-color: var(--color-telkom-deep);
-    box-shadow: 0 0 0 3px #e4262c24;
+    border-color: var(--color-brand-deep);
+    box-shadow: 0 0 0 3px rgb(var(--brand-rgb) / 0.14);
   }
   .label {
     display: block;
@@ -390,7 +422,7 @@
     scale: 0.96;
   }
   .seg > button[aria-pressed="true"] {
-    color: var(--color-telkom-deep);
+    color: var(--color-brand-deep);
   }
   .seg-thumb {
     position: absolute;
@@ -510,9 +542,9 @@
     scale: 0.985;
   }
   .tile[aria-pressed="true"] {
-    border-color: var(--color-telkom-deep);
-    box-shadow: inset 0 0 0 1px var(--color-telkom-deep);
-    background: #fdf2f2;
+    border-color: var(--color-brand-deep);
+    box-shadow: inset 0 0 0 1px var(--color-brand-deep);
+    background: var(--brand-tint-soft);
   }
   .tile-custom {
     border-style: dashed;
@@ -536,8 +568,8 @@
     border-radius: 50%;
   }
   [aria-pressed="true"] > .tick {
-    background: var(--color-telkom-deep);
-    border-color: var(--color-telkom-deep);
+    background: var(--color-brand-deep);
+    border-color: var(--color-brand-deep);
     color: #ffffff;
     animation: tick-pop 0.28s var(--ease-spring);
   }
@@ -769,7 +801,7 @@
     scale: 0.96;
   }
   .capsule a[aria-current] {
-    color: var(--color-telkom-deep);
+    color: var(--color-brand-deep);
   }
   .capsule a[aria-disabled="true"] {
     pointer-events: none;
@@ -804,7 +836,7 @@
   }
   .capsule a[aria-current] .capsule-step {
     color: #ffffff;
-    background: var(--color-telkom-deep);
+    background: var(--color-brand-deep);
   }
   .capsule-or {
     font-size: 12px;
@@ -812,7 +844,7 @@
     padding: 0 2px;
   }
 
-  /* ---------- moving red glow: only transform and opacity animate, so the graphics card does the work ---------- */
+  /* ---------- moving brand-colour glow: only transform and opacity animate, so the graphics card does the work ---------- */
   .glow {
     position: fixed;
     inset: 0;
@@ -824,7 +856,7 @@
     opacity: 0.5;
   }
   .glow i {
-    --c: 228 38 44;
+    --c: var(--brand-rgb);
     position: absolute;
     left: 0;
     top: 0;
@@ -844,17 +876,17 @@
     );
   }
   .glow i:nth-child(2) {
-    --c: 200 22 29;
+    --c: var(--brand-deep-rgb);
     width: 56vmax;
     height: 56vmax;
   }
   .glow i:nth-child(3) {
-    --c: 240 56 62;
+    --c: var(--brand-light-rgb);
     width: 60vmax;
     height: 60vmax;
   }
   .glow i:nth-child(4) {
-    --c: 165 20 27;
+    --c: var(--brand-dark-rgb);
     width: 46vmax;
     height: 46vmax;
   }
@@ -888,7 +920,7 @@
     padding: calc(44vh - 12px) 24px 48px;
     text-align: center;
   }
-  /* Soft white light behind the title, so red text stays readable when the glow drifts behind it. */
+  /* Soft white light behind the title, so coloured text stays readable when the glow drifts behind it. */
   .home-stack::before {
     content: "";
     position: absolute;
@@ -920,7 +952,7 @@
   }
   .home-title .with {
     padding-bottom: 0.06em;
-    background: linear-gradient(100deg, var(--color-telkom-deep) 10%, var(--color-telkom-dark) 90%);
+    background: linear-gradient(100deg, var(--color-brand-deep) 10%, var(--color-brand-dark) 90%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -936,10 +968,10 @@
   }
   .ask:focus-within {
     box-shadow:
-      0 0 0 1px rgb(200 22 29 / 0.55),
-      0 0 0 5px rgb(228 38 44 / 0.13),
-      0 8px 22px -6px rgb(70 8 12 / 0.26),
-      0 28px 56px -22px rgb(70 8 12 / 0.38);
+      0 0 0 1px rgb(var(--brand-deep-rgb) / 0.55),
+      0 0 0 5px rgb(var(--brand-rgb) / 0.13),
+      0 8px 22px -6px rgb(var(--brand-shadow-rgb) / 0.26),
+      0 28px 56px -22px rgb(var(--brand-shadow-rgb) / 0.38);
   }
   .seed {
     height: 32px;
@@ -949,8 +981,8 @@
     color: var(--color-ink-2);
     background: rgb(255 255 255 / 0.84);
     box-shadow:
-      0 0 0 0.5px rgb(70 8 12 / 0.14),
-      0 3px 8px -2px rgb(70 8 12 / 0.22);
+      0 0 0 0.5px rgb(var(--brand-shadow-rgb) / 0.14),
+      0 3px 8px -2px rgb(var(--brand-shadow-rgb) / 0.22);
     transition:
       background-color 0.2s,
       color 0.2s,
@@ -1003,7 +1035,7 @@
     scale: 0.98;
   }
   .settings-nav button[aria-current] {
-    color: var(--color-telkom-deep);
+    color: var(--color-brand-deep);
   }
   .settings-thumb {
     position: absolute;
@@ -1086,8 +1118,8 @@
     font-family: var(--font-display);
     font-size: 12.5px;
     font-weight: 650;
-    color: var(--color-telkom-deep);
-    background: #fdecec;
+    color: var(--color-brand-deep);
+    background: var(--brand-tint);
   }
   .faq summary {
     list-style: none;
@@ -1153,7 +1185,7 @@
   font-weight: 700;
 }
 .prd-doc a {
-  color: var(--color-telkom-deep);
+  color: var(--color-brand-deep);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -1180,12 +1212,12 @@
 }
 .prd-doc input[type="checkbox"] {
   margin-right: 8px;
-  accent-color: var(--color-telkom-deep);
+  accent-color: var(--color-brand-deep);
 }
 .prd-doc blockquote {
   margin: 12px 0 16px;
   padding: 2px 0 2px 14px;
-  border-left: 3px solid var(--color-telkom);
+  border-left: 3px solid var(--color-brand);
   color: var(--color-ink-2);
   font-size: 17px;
 }

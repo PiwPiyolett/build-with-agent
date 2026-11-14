@@ -32,7 +32,8 @@
     "desktop:dist": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --win nsis",
     "bwa": "node bridge/cli.mjs",
     "desktop:dist:mac": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --mac dmg",
-    "desktop:dist:linux": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --linux AppImage"
+    "desktop:dist:linux": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --linux AppImage",
+    "desktop:dist:umum": "node scripts/dist-umum.mjs"
   },
   "devDependencies": {
     "@dagrejs/dagre": "^3.1.1",

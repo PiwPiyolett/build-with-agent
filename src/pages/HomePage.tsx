@@ -61,9 +61,18 @@ export function HomePage() {
 
       <div className="home-stack stagger">
         <h1 className="home-title">
-          <span>Build With Agent</span>
-          <span className="cross">x</span>
-          <span className="with">{BRAND.school}</span>
+          {BRAND.school ? (
+            <>
+              <span>Build With Agent</span>
+              <span className="cross">x</span>
+              <span className="with">{BRAND.school}</span>
+            </>
+          ) : (
+            <>
+              <span>Build With</span>
+              <span className="with">Agent</span>
+            </>
+          )}
         </h1>
         <p className="mt-2.5 min-h-7 text-[19px] font-medium tracking-[-0.008em] text-ink-2">{quote}</p>
 

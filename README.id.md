@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-Dari satu kalimat ide ke task yang dikerjakan dan dicentang agent coding, atau ke PRD yang siap dibagikan. Versi ini bertema SMK Telkom Purwokerto.
+Dari satu kalimat ide ke task yang dikerjakan dan dicentang agent coding, atau ke PRD yang siap dibagikan. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
 
 **[Unduh versi terbaru](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** untuk Windows, macOS, atau Linux. BWA gratis dan berjalan di komputermu sendiri.
 
@@ -128,6 +128,8 @@ Mode produksi (satu port): `npm run build && npm start`, lalu buka http://127.0.
 
 Aplikasi desktop: `npm run desktop` untuk mencoba, atau bangun installer dengan `npm run desktop:dist` (Windows), `desktop:dist:mac`, atau `desktop:dist:linux`. Setiap tag `v*` yang di-push membangun ketiganya di [GitHub Actions](.github/workflows/release.yml) dan melampirkannya ke draft release.
 
+Edisi umum: aplikasi yang sama tanpa nama, logo, dan gambar sekolah, dengan warna indigo. Bangun installer Windows-nya dengan `npm run desktop:dist:umum` (`release/BWA-Umum-Setup-<versi>.exe`), atau coba UI web-nya dengan `BWA_EDITION=umum npm run dev`. Kedua edisi memakai app id dan folder data yang sama, karena keduanya mendaftarkan server MCP yang sama dan hanya satu BWA yang bisa berjalan sekaligus. Jadi memasang satu edisi akan menggantikan edisi lain, dan proyeknya tetap ada.
+
 Versi web dan desktop memakai kode dan port yang sama (3900), jadi jalankan salah satu saja. Datanya terpisah (versi web memakai folder `data/`).
 
 Tes (masing-masing memakai server, folder data, dan folder konfigurasi Claude Code/Codex sementara, jadi pengaturanmu tidak tersentuh):
@@ -167,7 +169,9 @@ electron/platform.ts   yang berbeda di tiap sistem operasi: menu aplikasi, pesan
 shared/types.ts        model data bersama
 shared/setupGuide.ts   logika langkah panduan Hubungkan asisten AI; teksnya di src/lib/setupGuide.ts
 src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Topologi, Task, PRD
-src/lib/brand.ts       nama sekolah, logo, gambar, dan kutipan; filenya di public/brand/
+src/lib/editions.ts    isi tiap edisi: judul, nama sekolah, logo, gambar, daftar pembuat
+src/lib/brand.ts       edisi yang sedang dibangun, dan kutipan
+editions/              berkas merek tiap edisi (telkom, umum); hanya yang dipilih yang ikut dibangun
 scripts/               build desktop, ikon, tes
 ```
 
@@ -183,4 +187,4 @@ scripts/               build desktop, ikon, tes
 
 [MIT](LICENSE) © Ariqo Banyusila Abrar
 
-Lisensi MIT berlaku untuk kode. Logo Telkom Schools dan gambar sekolah di `public/brand/` milik pemiliknya masing-masing dan tidak termasuk dalam lisensi ini.
+Lisensi MIT berlaku untuk kode. Logo Telkom Schools dan gambar sekolah di `editions/telkom/brand/` milik pemiliknya masing-masing dan tidak termasuk dalam lisensi ini. Logo dan gambar edisi umum di `editions/umum/brand/` dibuat untuk BWA dan termasuk dalam lisensi ini.

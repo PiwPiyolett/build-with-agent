@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-From a one-sentence idea to tasks that a coding agent builds and ticks off, or to a PRD you can share. This build is themed for SMK Telkom Purwokerto.
+From a one-sentence idea to tasks that a coding agent builds and ticks off, or to a PRD you can share. The default build is themed for SMK Telkom Purwokerto; a general edition without the school's branding can be built too (see For developers).
 
 **[Download the latest version](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** for Windows, macOS, or Linux. BWA is free and runs on your own computer.
 
@@ -130,6 +130,8 @@ Production mode on one port: `npm run build && npm start`, then open http://127.
 
 Desktop app: `npm run desktop` to try it, or build an installer with `npm run desktop:dist` (Windows), `desktop:dist:mac`, or `desktop:dist:linux`. Pushing a `v*` tag builds all three in [GitHub Actions](.github/workflows/release.yml) and attaches them to a draft release.
 
+General edition: the same app without the school's name, logo and picture, in indigo. Build its Windows installer with `npm run desktop:dist:umum` (`release/BWA-Umum-Setup-<version>.exe`), or try the web UI with `BWA_EDITION=umum npm run dev`. Both editions share one app id and data folder, because they register the same MCP server and only one BWA can run at a time, so installing one replaces the other and keeps the projects.
+
 The web and desktop versions share the code and the port (3900), so run one at a time. Their data is separate (`data/` for the web version).
 
 Tests (each uses a throwaway server, data folder, and Claude Code/Codex config folder, so your own setup is never touched):
@@ -169,7 +171,9 @@ electron/platform.ts   what differs per operating system: app menu, close dialog
 shared/types.ts        shared data model
 shared/setupGuide.ts   step logic of the connect guide; its wording is in src/lib/setupGuide.ts
 src/                   React UI: home, Riwayat (projects), Bantuan (help), Idea, Topology, Tasks, PRD
-src/lib/brand.ts       the school's name, logo, picture, and quotes; the files are in public/brand/
+src/lib/editions.ts    per edition: title, school name, logo, picture, builders
+src/lib/brand.ts       the edition being built, and the quotes
+editions/              brand files per edition (telkom, umum); only the chosen one goes into the build
 scripts/               desktop build, icons, tests
 ```
 
@@ -185,4 +189,4 @@ scripts/               desktop build, icons, tests
 
 [MIT](LICENSE) © Ariqo Banyusila Abrar
 
-The MIT license covers the code. The Telkom Schools logo and the picture of the school in `public/brand/` belong to their owners and are not covered by it.
+The MIT license covers the code. The Telkom Schools logo and the picture of the school in `editions/telkom/brand/` belong to their owners and are not covered by it. The general edition's logo and picture in `editions/umum/brand/` were made for BWA and are covered by it.

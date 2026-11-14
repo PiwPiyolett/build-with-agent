@@ -17,7 +17,7 @@ const SECTIONS: { key: SectionKey; label: string; note: string; icon: LucideIcon
   { key: "behavior", label: "Cara kerja", note: "Atur yang dilakukan asisten setelah task terbentuk.", icon: Workflow },
   { key: "appearance", label: "Tampilan", note: "Atur tampilan BWA di laptop ini.", icon: Palette },
   { key: "advanced", label: "Lanjutan", note: "Biasanya tidak perlu diubah.", icon: SlidersHorizontal },
-  { key: "about", label: "Tentang", note: "Orang-orang yang membuat BWA.", icon: Info },
+  { key: "about", label: "Tentang", note: "Edisi BWA ini dan orang-orang yang membuatnya.", icon: Info },
 ];
 
 function SettingsNav({ sections, active, onPick }: { sections: typeof SECTIONS; active: SectionKey; onPick: (key: SectionKey) => void }) {
@@ -170,7 +170,7 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
       onClose={onClose}
       title={
         <span className="flex items-center gap-2.5">
-          <Settings size={20} className="text-telkom-deep" aria-hidden />
+          <Settings size={20} className="text-brand-deep" aria-hidden />
           Pengaturan
         </span>
       }
@@ -361,7 +361,7 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
           {provider === "9router" && (
           <p className="rounded-xl bg-wash px-3.5 py-3 text-[13px] leading-relaxed text-ink-2">
             9router belum jalan? Buka terminal lalu jalankan <span className="kbd">9router</span>. Di{" "}
-            <a className="font-semibold text-telkom-deep underline underline-offset-2" href={ROUTER_DASHBOARD} target="_blank" rel="noreferrer">
+            <a className="font-semibold text-brand-deep underline underline-offset-2" href={ROUTER_DASHBOARD} target="_blank" rel="noreferrer">
               dashboard 9router
             </a>
             , hubungkan provider (misalnya Kiro yang gratis) lalu salin API key ke sini. Nama combo 9router juga bisa dipakai
@@ -449,14 +449,20 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
           </SettingsPanel>
 
           <SettingsPanel section="about" active={active}>
-            <section className="space-y-2.5">
-              <h4 className="settings-label">Build by</h4>
-              <ul className="space-y-1.5 text-[14px] text-ink">
-                {BRAND.builders.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            </section>
+            <div className="space-y-6">
+              <section className="space-y-2.5">
+                <h4 className="settings-label">Edisi</h4>
+                <p className="text-[14px] text-ink">{BRAND.label}</p>
+              </section>
+              <section className="space-y-2.5">
+                <h4 className="settings-label">Build by</h4>
+                <ul className="space-y-1.5 text-[14px] text-ink">
+                  {BRAND.builders.map((name) => (
+                    <li key={name}>{name}</li>
+                  ))}
+                </ul>
+              </section>
+            </div>
           </SettingsPanel>
           </div>
         </div>

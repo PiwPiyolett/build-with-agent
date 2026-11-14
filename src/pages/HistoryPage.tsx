@@ -25,7 +25,7 @@ function Ring({ percent }: { percent: number | null }) {
 
 const STEP_COLOR: Record<ProgressStepState, string> = {
   done: "text-ink-2",
-  current: "text-telkom-deep",
+  current: "text-brand-deep",
   todo: "text-mute",
 };
 

@@ -1,13 +1,11 @@
-// Everything specific to the school lives here, so a new picture or quote touches one file.
+// Everything that differs per edition (names, pictures, builders) is in editions.ts; the quotes are shared.
+import type { EditionBrand } from "./editions";
 
-export const BRAND = {
-  school: "SMK Telkom Purwokerto",
-  logo: "/brand/logo.png",
-  hero: "/brand/gedung.webp",
-  heroAlt: "Gedung SMK Telkom Purwokerto",
-  /** Listed in Settings, under Tentang. */
-  builders: ["Ariqo Banyusila Abrar", "Kenevan Fairuz Sava", "Satria Mahendra Kusuma"],
-};
+// The chosen edition's brand, put in by vite.config.ts at build time. Only that edition's text ends up in the
+// bundle, so the general edition carries no trace of the school. Code run outside Vite cannot import this file.
+declare const __BWA_BRAND__: EditionBrand;
+
+export const BRAND = __BWA_BRAND__;
 
 /** One is picked at random each time the home page opens. */
 export const QUOTES = [
