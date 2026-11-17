@@ -458,6 +458,21 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
     navigate(projectHref(project.id, stage));
   };
 
+  /** The Website path: BWA makes the folder the first time (Documents\BWA\<name>), then opens the Website screen. */
+  const openWebsite = async () => {
+    await saveNow();
+    try {
+      const firstTime = !project.website;
+      const view = await api.openWebsitePath(project.id);
+      setProject({ ...project, website: view.website, stage: "website" });
+      setChoiceOpen(false);
+      if (firstTime && view.website) toast(`Folder website dibuat: ${view.website.folder}`, "success");
+      navigate(projectHref(project.id, "website"));
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
   const saveBrief = async (brief: Brief) => {
     const updated = await api.patchProject(project.id, { brief });
     setProject(updated);
@@ -616,6 +631,7 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
         onOpenTasks={() => void openStage("tasks")}
         onWritePrd={writePrd}
         onOpenPrd={() => void openStage("prd")}
+        onOpenWebsite={() => void openWebsite()}
       />
     </div>
   );

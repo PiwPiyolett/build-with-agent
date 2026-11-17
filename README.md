@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-From a one-sentence idea to tasks that a coding agent builds and ticks off, or to a PRD you can share. The default build is themed for SMK Telkom Purwokerto; a general edition without the school's branding can be built too (see For developers).
+From a one-sentence idea to tasks that a coding agent builds and ticks off, a PRD you can share, or a website you preview and revise by clicking on it. The default build is themed for SMK Telkom Purwokerto; a general edition without the school's branding can be built too (see For developers).
 
 **[Download the latest version](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** for Windows, macOS, or Linux. BWA is free and runs on your own computer.
 
@@ -17,6 +17,7 @@ BWA runs three AI agents. Their brain is the coding agent you already use, **Cla
 3. **Agent 3**: once the topology is ready, pick a path:
    - **Build it with a coding agent**: Agent 3 splits the features into ordered tasks. Claude Code, Codex, Cursor, and other agents take them over MCP, implement them in your repository, and tick them off in BWA live.
    - **Write a PRD (.md)**: a complete Product Requirements Document for your team, client, lecturer, or investors.
+   - **Make a website**: your assistant builds a static website (HTML, CSS, JavaScript) in a folder of its own. You preview it in BWA, revise it by clicking on it, and export it as a zip ready to upload. This path can also start straight from the idea, without a topology.
 
 > The app's interface is currently in Indonesian. The agents answer in the language of your idea.
 
@@ -88,7 +89,7 @@ To continue a project later in a fresh session, type `/bwa task` (or `/bwa task 
 - The Timeout setting limits how long an agent may take to answer one job after picking it up; time waiting in the queue does not count.
 - One session answers one job at a time. A PRD is two jobs, so it is faster with two sessions standby.
 - The agent's own model decides quality and speed. To switch models midway (for example Sonnet for ideas, Opus for topology and tasks): press Esc, run `/model`, then type `/bwa` or "continue". Jobs sent in the meantime wait in the queue for about two minutes.
-- In brain mode the session never touches your files. Code is written only after the handover.
+- In brain mode the session never touches your files. Code is written only after the handover. The one exception is a website job, which writes only to that project's website folder, through BWA's `website_*` tools.
 
 </details>
 
@@ -102,6 +103,19 @@ When you run an agent in the UI, BWA queues its prompt. The standby session long
 ## PRD path
 
 From the topology, click **Lanjut: pilih jalur** (Next: choose a path), then **Tulis PRD** (Write PRD). Agent 3 writes the strategy and the detailed requirements in parallel, and BWA assembles them with your edited topology into one document: summary, background, goals and constraints, success metrics, personas, platforms and architecture, data entities, feature scope per module (MoSCoW priorities, FR-xx requirements), integrations, dependencies, user stories with acceptance criteria, user flows, non-functional requirements, release plan, risks, open questions, and a glossary. Mermaid diagrams render as images on GitHub and Notion. Preview, edit (autosaved), copy, or download the `.md`.
+
+## Website path
+
+Choose **Jadikan website** (Make a website) after the topology, or **Langsung bangun website** (Build the website now) on the Idea stage to skip the topology. BWA makes a folder for the site in `Documents\BWA\<project name>` (you can change the location in Settings → Lanjutan), and your assistant writes the whole site in one job through BWA's `website_*` MCP tools, which reach nothing outside that folder.
+
+- **Build**: add optional wishes (colours, style, sections). The site is plain HTML, CSS and JavaScript, responsive, in Indonesian unless you ask otherwise, and loads nothing from the internet, so it works offline and from a zip.
+- **Preview**: the site runs inside BWA at its own address (`http://p-<id>.localhost:<port>/`), at phone, tablet or desktop width, and reloads by itself when a file changes.
+- **Revise**: in Revisi mode, click a part of the page and describe the change. Send it now, or add it to a list and send the list in one job. Double-click a plain text to edit it in place, without the AI.
+- **History**: BWA copies the site before every change (one copy per AI job), keeps the last 20, and lets you undo or restore any of them.
+- **Pictures**: drop your own pictures in; otherwise the assistant picks openly licensed photos from [Openverse](https://openverse.org) (CC0, Public Domain Mark, CC BY, CC BY-SA), saves them into the folder, and BWA writes the credits into the footer of each page that shows them. Without an API key Openverse allows 20 searches a minute and 200 a day per internet address.
+- **Export**: download a zip with the site at its root and `CARA-MENGUNGGAH.txt`, a guide for Netlify Drop, GitHub Pages and cPanel hosting.
+
+In the Claude app, allow BWA's tools permanently when asked, or a build asks once per file. The `/bwa` command in Claude Code already allows them.
 
 ## For developers
 
@@ -163,6 +177,8 @@ server/agents/         prompts and normalisation for Agent 1 (idea), 2 (topology
 server/llm.ts          the brain's entry point: chat() → server/brainQueue.ts (MCP) or 9router (optional)
 server/brainQueue.ts   job queue for the MCP brain (long-poll, timeouts, standby status, handover)
 server/connect.ts      one-click connect for Claude Code and Codex
+server/website/        the Website path: safe file access, folders, versions, preview server, photos, credits, export
+server/agents/website.ts  instructions for the assistant's website jobs (build, revise)
 bridge/                MCP server (stdio) and CLI for coding agents
 plugins/bwa/           Claude Code plugin (/bwa:start); also installed as /bwa by the Connect button, and codex/ as $bwa
 .claude-plugin/        plugin marketplace for this repository
@@ -170,7 +186,8 @@ electron/main.ts       desktop app: in-process server, window, tray
 electron/platform.ts   what differs per operating system: app menu, close dialog
 shared/types.ts        shared data model
 shared/setupGuide.ts   step logic of the connect guide; its wording is in src/lib/setupGuide.ts
-src/                   React UI: home, Riwayat (projects), Bantuan (help), Idea, Topology, Tasks, PRD
+src/                   React UI: home, Riwayat (projects), Bantuan (help), Idea, Topology, Tasks, PRD, Website
+src/website/picker.js  the element picker the preview adds to every page of a website
 src/lib/editions.ts    per edition: title, school name, logo, picture, builders
 src/lib/brand.ts       the edition being built, and the quotes
 editions/              brand files per edition (telkom, umum); only the chosen one goes into the build
@@ -183,6 +200,7 @@ scripts/               desktop build, icons, tests
 
 - The server listens on 127.0.0.1 only and rejects any Host or Origin other than localhost, so websites cannot call it.
 - Connecting an agent changes its configuration only after you confirm, and only BWA's own entries.
+- The website tools reach only the project's website folder: paths that leave it, Windows device names, and links that point outside it are refused. The preview runs on its own port, at `p-<id>.localhost`, which the API refuses as an origin.
 - To reach BWA from another device, set `HOST=0.0.0.0` and `BWA_ALLOWED_HOSTS` deliberately.
 
 ## License

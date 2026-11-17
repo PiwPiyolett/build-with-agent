@@ -10,6 +10,7 @@ import { IdeaStage } from "./IdeaStage";
 import { PrdStage } from "./PrdStage";
 import { TasksStage } from "./TasksStage";
 import { TopologyStage } from "./TopologyStage";
+import { WebsiteStage } from "./WebsiteStage";
 
 export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) {
   const { project, setProject, error, remote } = useProject(id);
@@ -38,13 +39,14 @@ export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) 
     topology: !!project.topology,
     tasks: project.tasks.length > 0,
     prd: !!project.prd,
+    website: !!project.website,
   };
   const wanted = stage ?? project.stage;
   const shown: Stage = available[wanted] ? wanted : available[project.stage] ? project.stage : "idea";
 
   return (
     <div className="flex flex-1 flex-col pt-[78px]">
-      {/* Topology and Tasks stay still: people read and arrange many boxes there. */}
+      {/* Topology, Tasks and Website stay still: people read and arrange many boxes, or watch their site, there. */}
       {(shown === "idea" || shown === "prd") && <Glow soft />}
       <ProjectBar project={project} stage={shown} available={available} />
       <div className="page-fade flex flex-1 flex-col">
@@ -52,11 +54,18 @@ export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) 
         {shown === "topology" && <TopologyStage project={project} setProject={setProject} runner={runner} remote={remote} />}
         {shown === "tasks" && <TasksStage project={project} setProject={setProject} runner={runner} />}
         {shown === "prd" && <PrdStage project={project} setProject={setProject} runner={runner} />}
+        {shown === "website" && <WebsiteStage project={project} setProject={setProject} runner={runner} />}
       </div>
       <AgentRunOverlay runner={runner} />
     </div>
   );
 }
+
+const or = (
+  <span className="capsule-or" aria-hidden>
+    atau
+  </span>
+);
 
 /** Inside a project the floating bar shows its way back, its name, and its steps instead of the three main pages. */
 function ProjectBar({ project, stage, available }: { project: Project; stage: Stage; available: Record<Stage, boolean> }) {
@@ -72,20 +81,11 @@ function ProjectBar({ project, stage, available }: { project: Project; stage: St
       { key: "idea", label: step(1, "Ide"), href: projectHref(project.id, "idea") },
       { key: "topology", label: step(2, "Topologi"), href: projectHref(project.id, "topology"), enabled: available.topology },
       { key: "tasks", label: step(3, "Task"), href: projectHref(project.id, "tasks"), enabled: available.tasks },
-      // Step 3 forks: build with an assistant, or write a PRD to share.
-      {
-        key: "prd",
-        label: "PRD",
-        href: projectHref(project.id, "prd"),
-        enabled: available.prd,
-        before: (
-          <span className="capsule-or" aria-hidden>
-            atau
-          </span>
-        ),
-      },
+      // Step 3 forks: build with an assistant, write a PRD to share, or make a website.
+      { key: "prd", label: "PRD", href: projectHref(project.id, "prd"), enabled: available.prd, before: or },
+      { key: "website", label: "Website", href: projectHref(project.id, "website"), enabled: available.website, before: or },
     ],
-    [project.id, available.topology, available.tasks, available.prd],
+    [project.id, available.topology, available.tasks, available.prd, available.website],
   );
   return (
     <TopBar

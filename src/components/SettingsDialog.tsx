@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bot, Info, Palette, Settings, SlidersHorizontal, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, FolderOpen, Info, Palette, Settings, SlidersHorizontal, Workflow, type LucideIcon } from "lucide-react";
 import { agentLabel } from "../../shared/setupGuide";
 import type { AgentKey, BrainProvider, BrainWorker, HandoverMode, PublicSettings } from "../../shared/types";
 import { ROUTER_DASHBOARD, useApp } from "../App";
@@ -57,7 +57,7 @@ const AGENT_FIELDS: { key: AgentKey; n: 1 | 2 | 3; hint: string }[] = [
 
 export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const { openGuide, backgroundMotion, setBackgroundMotion } = useApp();
+  const { openGuide, backgroundMotion, setBackgroundMotion, desktop } = useApp();
   const listId = useId();
   const [motion, setMotion] = useState(backgroundMotion);
   const [section, setSection] = useState<SectionKey>("assistant");
@@ -72,6 +72,8 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
   const [temperature, setTemperature] = useState(0.7);
   const [maxTokens, setMaxTokens] = useState(12000);
   const [timeoutSec, setTimeoutSec] = useState(300);
+  /** "" = Documents\BWA */
+  const [websiteRoot, setWebsiteRoot] = useState("");
   const [conn, setConn] = useState<(ConnectionTest & { testing?: boolean }) | null>(null);
   const [modelTest, setModelTest] = useState<(ModelTest & { testing?: boolean }) | null>(null);
   const [saving, setSaving] = useState(false);
@@ -103,8 +105,19 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
       setTemperature(s.temperature);
       setMaxTokens(s.maxTokens);
       setTimeoutSec(s.timeoutSec);
+      setWebsiteRoot(s.websiteRoot);
     });
   }, [open]);
+
+  /** The desktop app opens Windows' own folder dialog; cancelling it changes nothing. */
+  const chooseFolder = async () => {
+    try {
+      const { folder } = await api.pickFolder();
+      if (folder) setWebsiteRoot(folder);
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
 
   // Probe 9router only when it is the chosen brain, so MCP users do not see its connection errors.
   useEffect(() => {
@@ -137,6 +150,7 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
         temperature,
         maxTokens,
         timeoutSec,
+        websiteRoot: websiteRoot.trim(),
       });
       setBackgroundMotion(motion);
       toast(provider === "mcp" ? "Pengaturan disimpan." : "Pengaturan 9router disimpan.", "success");
@@ -446,6 +460,36 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
                 )}
               </div>
             </div>
+            <section className="mt-7 space-y-2.5">
+              <h4 className="settings-label">Lokasi folder website</h4>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  id="s-website-root"
+                  className="field min-w-0 flex-1 font-mono text-[12.5px]"
+                  placeholder={loaded.websiteRootDefault}
+                  value={websiteRoot}
+                  onChange={(e) => setWebsiteRoot(e.target.value)}
+                  aria-label="Lokasi folder website"
+                  spellCheck={false}
+                />
+                {desktop && (
+                  <button className="btn btn-secondary" onClick={() => void chooseFolder()}>
+                    <FolderOpen size={15} /> Pilih folder
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] leading-snug text-steel">
+                  Website baru dibuat di sini, satu folder per proyek. Website yang sudah ada tetap di foldernya.
+                  {!websiteRoot && " Sekarang memakai lokasi bawaan."}
+                </p>
+                {websiteRoot && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => setWebsiteRoot("")}>
+                    Kembalikan ke Documents\BWA
+                  </button>
+                )}
+              </div>
+            </section>
           </SettingsPanel>
 
           <SettingsPanel section="about" active={active}>

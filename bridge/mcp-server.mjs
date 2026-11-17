@@ -17,7 +17,7 @@ import { call, resolveProjectId, withWarnings } from "./client.mjs";
 const INSTRUCTIONS = `BWA is the planning app for the software project you are working on. It holds the brief, the feature topology and an ordered task backlog.
 Workflow: call get_project_context once, then get_next_task (claim=true), implement the task in the current repository until its acceptance criteria are met, verify it, then call complete_task with a summary and the changed files. Repeat until no task is left.
 Use block_task when you need a human decision, add_task_note for progress on long tasks, and create_task for necessary work that is not planned. Never mark a task done unless its acceptance criteria are met.
-Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools.
+Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with one exception: a website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo), still with no other tools, and its output is a short summary.
 When wait_for_brain_job returns a "BWA handover", brain mode is over: stop polling and follow the handover, which makes you the project's coding agent.
 Changing models: BWA cannot choose your model; whatever model this session runs answers the jobs. You cannot switch it yourself either. If the user interrupts brain mode to change models (or asks how), tell them to switch with /model (or the app's model picker), then resume calling wait_for_brain_job when they say to continue. Jobs sent meanwhile wait in BWA's queue for about two minutes, so nothing is lost.`;
 
@@ -264,6 +264,116 @@ tool(
   },
 );
 
+// ---------- website: read and write the project's website folder, and nothing outside it ----------
+
+const sitePath = {
+  path: z.string().describe('Path inside the website folder, with forward slashes, e.g. "index.html" or "css/style.css".'),
+};
+const websiteNote =
+  "Works only inside this project's website folder; paths that leave it are refused. The user must have created the website in BWA first.";
+
+tool(
+  "website_list_files",
+  {
+    title: "List website files",
+    description: `List the files of the project's website (path, kind, size). ${websiteNote}`,
+    inputSchema: { ...project },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id }) => {
+    const id = await resolveProjectId(project_id);
+    return (await call("GET", `/projects/${id}/website/files`, undefined, agentName())).markdown;
+  },
+);
+
+tool(
+  "website_read_file",
+  {
+    title: "Read a website file",
+    description: `Read one text file of the website (html, css, js, json, svg, txt) exactly as stored. Pictures and fonts return a short description instead. ${websiteNote}`,
+    inputSchema: { ...project, ...sitePath },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, path }) => {
+    const id = await resolveProjectId(project_id);
+    return (await call("GET", `/projects/${id}/website/files?path=${encodeURIComponent(path)}`, undefined, agentName())).markdown;
+  },
+);
+
+tool(
+  "website_write_file",
+  {
+    title: "Write a website file",
+    description:
+      "Create or replace one text file of the website (html, css, js, json, svg or txt, at most 1 MB) with the complete new content. " +
+      `Folders are created as needed. BWA keeps a copy of the site before changes, so the user can undo. ${websiteNote}`,
+    inputSchema: { ...project, ...sitePath, content: z.string().describe("The complete file content.") },
+  },
+  async ({ project_id, path, content }) => {
+    const id = await resolveProjectId(project_id);
+    const agent = agentName();
+    return (await call("PUT", `/projects/${id}/website/files`, { agent, path, content }, agent)).markdown;
+  },
+);
+
+tool(
+  "website_delete_file",
+  {
+    title: "Delete a website file",
+    description: `Delete one file of the website. Only files BWA manages can be deleted; the user's other files stay. ${websiteNote}`,
+    inputSchema: { ...project, ...sitePath },
+    annotations: { destructiveHint: true },
+  },
+  async ({ project_id, path }) => {
+    const id = await resolveProjectId(project_id);
+    const agent = agentName();
+    return (await call("DELETE", `/projects/${id}/website/files`, { agent, path }, agent)).markdown;
+  },
+);
+
+tool(
+  "website_search_photos",
+  {
+    title: "Search photos for the website",
+    description:
+      "Search Openverse for photos the website may use (CC0, Public Domain Mark, CC BY, CC BY-SA). Short English keywords work best. " +
+      "Returns photo ids with title, creator, license, size and tags. Searches are limited for a whole school, so search sparingly; " +
+      `when this says the limit is reached, stop searching and use CSS instead. ${websiteNote}`,
+    inputSchema: {
+      ...project,
+      query: z.string().describe('Keywords, e.g. "coffee shop interior".'),
+      count: z.number().int().min(1).max(20).optional().describe("How many results, default 8."),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, query, count }) => {
+    const id = await resolveProjectId(project_id);
+    const params = new URLSearchParams({ q: query, count: String(count ?? 8) });
+    return (await call("GET", `/projects/${id}/website/photos?${params}`, undefined, agentName(), 30_000)).markdown;
+  },
+);
+
+tool(
+  "website_use_photo",
+  {
+    title: "Save a photo into the website",
+    description:
+      "Download one photo from your last website_search_photos results into the website's gambar/ folder, then link to the path it returns. " +
+      `BWA writes the photo credit itself in the footer of every page that shows it: do not write credits yourself. ${websiteNote}`,
+    inputSchema: {
+      ...project,
+      photo_id: z.string().describe("A photo id from website_search_photos."),
+      name: z.string().optional().describe('A short file name without extension, e.g. "kopi-susu". Default: from the title.'),
+    },
+  },
+  async ({ project_id, photo_id, name }) => {
+    const id = await resolveProjectId(project_id);
+    const agent = agentName();
+    // A photo of up to 5 MB from a school network can take longer than the usual 20 seconds.
+    return (await call("POST", `/projects/${id}/website/photos/use`, { agent, photo_id, name: name ?? "" }, agent, 60_000)).markdown;
+  },
+);
+
 // ---------- brain mode: answer the prompts of BWA's Agent 1, 2 and 3 instead of 9router ----------
 
 const job = { job_id: z.string().describe('Brain job id from wait_for_brain_job, e.g. "b1a2b3c".') };
@@ -344,6 +454,7 @@ server.registerPrompt(
             "3. Kalau ada job, kerjakan persis sesuai bagian SYSTEM dengan data di bagian INPUT. Biasanya jawabannya satu objek JSON tanpa markdown fence dan tanpa komentar.\n" +
             "4. Kirim jawaban lengkap dengan submit_brain_result (job_id dan output), lalu kembali ke langkah 1.\n" +
             "Untuk job otak, jangan membaca atau mengubah file, menjalankan perintah, atau memakai tool lain. " +
+            "Satu-satunya pengecualian adalah pekerjaan website (bertanda Pembuat Website): tulis website proyek itu hanya lewat alat website_* BWA (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo), tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
             "Kalau sebuah job benar-benar tidak bisa dijawab, panggil fail_brain_job dengan alasannya.\n" +
             'Kalau wait_for_brain_job mengirim "BWA handover", mode otak selesai: berhenti memanggil wait_for_brain_job dan ikuti instruksi di pesan itu (kamu menjadi agent coding untuk proyek tersebut). ' +
             "Selain itu, berhenti hanya kalau saya minta.\n" +

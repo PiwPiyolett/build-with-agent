@@ -728,6 +728,39 @@
     border-radius: 2px;
     background: var(--color-rule);
   }
+  /* A small browser window: a bar with three dots, then lines of a page. For the Website path. */
+  .site-glyph {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 128px;
+    padding: 0 10px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--color-rule);
+    background: var(--color-panel);
+    box-shadow: 3px 3px 0 var(--color-rule-2);
+    overflow: hidden;
+  }
+  .site-glyph > span {
+    height: 14px;
+    margin: 0 -10px 3px;
+    border-bottom: 1px solid var(--color-rule-2);
+    background:
+      radial-gradient(circle, rgb(var(--brand-rgb)) 2.2px, transparent 2.6px) 8px 50% / 8px 8px no-repeat,
+      radial-gradient(circle, var(--color-rule) 2.2px, transparent 2.6px) 17px 50% / 8px 8px no-repeat,
+      radial-gradient(circle, var(--color-rule) 2.2px, transparent 2.6px) 26px 50% / 8px 8px no-repeat,
+      var(--color-wash);
+  }
+  .site-glyph > i {
+    display: block;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--color-rule);
+  }
+  .site-glyph > i:first-of-type {
+    height: 5px;
+    background: rgb(var(--brand-rgb) / 0.55);
+  }
 
   /* ---------- floating glass bar ---------- */
   .glass {
@@ -1087,12 +1120,13 @@
     height: 58px;
     flex: none;
   }
-  .progress-ring svg {
+  /* Only the ring's own drawing (a direct child), not an icon shown in its middle. */
+  .progress-ring > svg {
     width: 100%;
     height: 100%;
     transform: rotate(-90deg);
   }
-  .progress-ring circle {
+  .progress-ring > svg circle {
     fill: none;
     stroke-width: 6;
   }

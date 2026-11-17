@@ -37,6 +37,8 @@ import {
 } from "./store.ts";
 import * as ops from "./taskOps.ts";
 import { HttpError, isRecord, pick, str, strList } from "./util.ts";
+import { startPreview } from "./website/preview.ts";
+import * as website from "./website/site.ts";
 
 const PORT = Number(process.env.PORT || 3900);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -120,7 +122,7 @@ interface RunContext {
   onProgress: (p: { chars: number; reasoningChars: number }) => void;
 }
 
-function agentStream(c: Context, agent: "idea" | "topology" | "tasks", work: (run: RunContext) => Promise<unknown>) {
+function agentStream(c: Context, agent: "idea" | "topology" | "tasks" | "website", work: (run: RunContext) => Promise<unknown>) {
   c.header("Content-Type", "application/x-ndjson; charset=utf-8");
   c.header("Cache-Control", "no-cache, no-transform");
   c.header("X-Accel-Buffering", "no");
@@ -145,7 +147,7 @@ function agentStream(c: Context, agent: "idea" | "topology" | "tasks", work: (ru
         message:
           getSettings().provider === "mcp"
             ? "Mengirim permintaan ke asisten AI…"
-            : `Menghubungi 9router · model ${brainLabel(agent) || "(belum dipilih)"}`,
+            : `Menghubungi 9router · model ${brainLabel(agent === "website" ? "tasks" : agent) || "(belum dipilih)"}`,
       });
       const result = await work(run);
       await emit({ type: "done", result });
@@ -330,7 +332,7 @@ app.patch("/api/projects/:id", async (c) => {
   const project = mutateProject(c.req.param("id"), sourceOf(c), (p) => {
     if (body.name !== undefined) p.name = str(body.name, 80) || p.name;
     if (body.prompt !== undefined) p.prompt = str(body.prompt, 4000) || p.prompt;
-    if (body.stage !== undefined) p.stage = pick(body.stage, ["idea", "topology", "tasks", "prd"] as const, p.stage);
+    if (body.stage !== undefined) p.stage = pick(body.stage, ["idea", "topology", "tasks", "prd", "website"] as const, p.stage);
     if (body.idea !== undefined && body.idea !== null) p.idea = ideaAgent.normalizeExploration(body.idea, p.prompt);
     if (body.selections !== undefined) p.selections = normalizeSelections(body.selections, p);
     if (body.brief !== undefined && body.brief !== null) p.brief = ideaAgent.normalizeBrief(body.brief, p.brief?.name ?? p.name);
@@ -341,6 +343,7 @@ app.patch("/api/projects/:id", async (c) => {
 
 app.delete("/api/projects/:id", (c) => {
   deleteProject(c.req.param("id"));
+  website.removeWebsiteData(c.req.param("id"));
   return c.json({ ok: true });
 });
 
@@ -494,6 +497,39 @@ app.post("/api/projects/:id/agents/prd/generate", async (c) => {
   });
 });
 
+// ---------- the website builder: the user's assistant writes the site through the website_* tools ----------
+
+app.post("/api/projects/:id/agents/website/build", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "website", (run) =>
+    website.runBuild(id, { wishes: str(body.wishes, 2000), rebuild: body.rebuild === true }, run, source),
+  );
+});
+
+/** Kirim sekarang ({ request, element }) or Kirim semua ({ queue: true }). */
+app.post("/api/projects/:id/agents/website/revise", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  // Checked before streaming starts, so an empty request is a plain 400 instead of a failed run.
+  const pick = website.pickRevisions(id, await readBody(c));
+  return agentStream(c, "website", (run) => website.runRevise(id, pick, run, source));
+});
+
+app.post("/api/projects/:id/website/revisions", async (c) =>
+  c.json(website.addRevision(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.post("/api/projects/:id/website/assets", async (c) =>
+  c.json(website.userAddAsset(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.delete("/api/projects/:id/website/revisions/:revisionId", (c) =>
+  c.json(website.removeRevision(c.req.param("id"), c.req.param("revisionId"), sourceOf(c))),
+);
+
 // ---------- topology & tasks edits (web UI) ----------
 
 app.put("/api/projects/:id/topology", async (c) => {
@@ -568,6 +604,62 @@ app.get("/api/projects/:id/export/json", (c) => {
     "Content-Type": "application/json; charset=utf-8",
     "Content-Disposition": `attachment; filename="bwa-${project.id}.json"`,
   });
+});
+
+// ---------- website (web UI) ----------
+
+app.get("/api/projects/:id/website", (c) => c.json(website.websiteView(c.req.param("id"))));
+
+app.post("/api/projects/:id/website", (c) => c.json(website.createWebsite(c.req.param("id"), sourceOf(c))));
+
+app.post("/api/projects/:id/website/undo", (c) => c.json(website.undoWebsite(c.req.param("id"), sourceOf(c))));
+
+/**
+ * Buka folder: shows the website folder in Explorer (Finder, a file manager). The desktop app passes Electron's
+ * shell.openPath to startServer; the web version asks the system directly. Only this project's folder is opened.
+ */
+let openFolder: (folder: string) => Promise<unknown> = async (folder) => {
+  const command = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  const child = spawn(command, [folder], { detached: true, stdio: "ignore" });
+  child.on("error", (err) => console.warn(`[buka folder] ${err.message}`));
+  child.unref();
+};
+
+app.post("/api/projects/:id/website/open-folder", async (c) => {
+  await openFolder(website.websiteFolder(c.req.param("id")));
+  return c.json({ ok: true });
+});
+
+/** Ekspor. The name comes twice: plain ASCII for old browsers, and UTF-8 so "Kafe Senja" or accented names stay whole. */
+app.get("/api/projects/:id/website/export.zip", (c) => {
+  const { name, bytes } = website.exportWebsite(c.req.param("id"));
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
+    "Content-Type": "application/zip",
+    "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "Cache-Control": "no-store",
+  });
+});
+
+/**
+ * Settings > Lanjutan > Pilih folder: Windows' own folder dialog. Only the desktop app has one, which it passes to
+ * startServer; the web version types the path instead.
+ */
+let pickFolder: (() => Promise<string | null>) | null = null;
+
+app.post("/api/system/pick-folder", async (c) => {
+  if (!pickFolder) throw new HttpError(403, "Jendela pilih folder hanya ada di aplikasi desktop. Ketik jalurnya di kolom.");
+  return c.json({ folder: await pickFolder() });
+});
+
+app.post("/api/projects/:id/website/edit-text", async (c) =>
+  c.json(website.userEditText(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.post("/api/projects/:id/website/versions/:n/restore", (c) => {
+  const n = Number(c.req.param("n"));
+  if (!Number.isInteger(n) || n < 1) throw new HttpError(400, "Nomor versi tidak valid.");
+  return c.json(website.restoreWebsite(c.req.param("id"), n, sourceOf(c)));
 });
 
 // ---------- agent bridge: used by the MCP server, the CLI, or any HTTP client ----------
@@ -747,6 +839,49 @@ app.post("/api/agent/projects/:id/tasks/:taskId/release", async (c) => {
   return c.json(result);
 });
 
+// ---------- website files: the only folder an agent may touch, through website_* tools ----------
+// The path travels in the query or the body, never in the URL path, so "../" reaches the checks in
+// server/website/files.ts exactly as the agent sent it instead of being tidied away by URL parsing first.
+
+app.get("/api/agent/projects/:id/website/files", (c) => {
+  const id = c.req.param("id");
+  const rel = c.req.query("path");
+  if (rel === undefined) {
+    const files = website.agentList(id);
+    return c.json({ files, markdown: website.filesMarkdown(files) });
+  }
+  const file = website.agentRead(id, rel);
+  return c.json({ file, markdown: website.readMarkdown(file) });
+});
+
+app.put("/api/agent/projects/:id/website/files", async (c) => {
+  const body = await readBody(c);
+  const content = typeof body.content === "string" ? body.content : "";
+  const file = website.agentWrite(c.req.param("id"), agentName(body.agent), body.path, content);
+  return c.json({ file, markdown: `✓ ${file.path} disimpan (${website.sizeLabel(file.size)}).` });
+});
+
+app.delete("/api/agent/projects/:id/website/files", async (c) => {
+  const body = await readBody(c);
+  const rel = website.agentDelete(c.req.param("id"), agentName(body.agent), body.path);
+  return c.json({ ok: true, markdown: `✓ ${rel} dihapus.` });
+});
+
+/** Openverse photos under the licenses the user chose. A used-up limit is a 429 that tells the AI to use CSS instead. */
+app.get("/api/agent/projects/:id/website/photos", async (c) => {
+  const query = str(c.req.query("q"), 200);
+  if (!query) throw new HttpError(400, "Tulis kata kunci pencarian foto.");
+  const count = Math.min(20, Math.max(1, Number(c.req.query("count")) || 8));
+  const photos = await website.agentSearchPhotos(c.req.param("id"), query, count);
+  return c.json({ photos, markdown: website.photosMarkdown(query, photos) });
+});
+
+app.post("/api/agent/projects/:id/website/photos/use", async (c) => {
+  const body = await readBody(c);
+  const file = await website.agentUsePhoto(c.req.param("id"), agentName(body.agent), str(body.photo_id, 100), str(body.name, 60));
+  return c.json({ file, markdown: website.usedPhotoMarkdown(file) });
+});
+
 // ---------- MCP brain: a standby agent answers the prompts of Agent 1, 2 and 3 ----------
 
 app.post("/api/agent/brain/wait", async (c) => {
@@ -829,12 +964,27 @@ export interface RunningServer {
 }
 
 /** Starts listening; rejects with the socket error (e.g. EADDRINUSE) so the caller decides what to do. */
-export function startServer(opts: { port?: number; host?: string } = {}): Promise<RunningServer> {
+export function startServer(
+  opts: {
+    port?: number;
+    host?: string;
+    openPath?: (folder: string) => Promise<unknown>;
+    /** Electron's folder dialog; null when the user cancels */
+    pickFolder?: () => Promise<string | null>;
+  } = {},
+): Promise<RunningServer> {
+  if (opts.openPath) openFolder = opts.openPath;
+  if (opts.pickFolder) pickFolder = opts.pickFolder;
   const port = opts.port ?? PORT;
   const hostname = opts.host ?? HOST;
   return new Promise((resolve, reject) => {
-    const server = serve({ fetch: app.fetch, port, hostname }, () => {
+    const server = serve({ fetch: app.fetch, port, hostname }, async () => {
       server.off("error", reject);
+      // The website preview runs beside the API on a port of its own. Without it BWA still works, minus the preview.
+      const preview = await startPreview().catch((err: Error) => {
+        console.warn(`[pratinjau] gagal menyala: ${err.message}`);
+        return null;
+      });
       const s = getSettings();
       console.log(
         [
@@ -850,7 +1000,10 @@ export function startServer(opts: { port?: number; host?: string } = {}): Promis
       );
       resolve({
         url: `http://${hostname === "0.0.0.0" ? "127.0.0.1" : hostname}:${port}`,
-        close: () => new Promise<void>((done) => server.close(() => done())),
+        close: async () => {
+          await preview?.close();
+          await new Promise<void>((done) => server.close(() => done()));
+        },
       });
     });
     server.once("error", reject);

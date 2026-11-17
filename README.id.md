@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-Dari satu kalimat ide ke task yang dikerjakan dan dicentang agent coding, atau ke PRD yang siap dibagikan. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
+Dari satu kalimat ide ke task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
 
 **[Unduh versi terbaru](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** untuk Windows, macOS, atau Linux. BWA gratis dan berjalan di komputermu sendiri.
 
@@ -17,6 +17,7 @@ BWA menjalankan tiga agent AI. Otaknya adalah agent coding yang sudah kamu pakai
 3. **Agent 3**: setelah topologi siap, pilih jalurnya:
    - **Kerjakan dengan agent coding**: Agent 3 membagi fitur menjadi task berurutan. Claude Code, Codex, Cursor, dan agent lain mengambilnya lewat MCP, mengerjakannya di repository-mu, lalu mencentangnya di BWA secara langsung.
    - **Jadikan PRD (.md)**: Product Requirements Document lengkap untuk tim, klien, dosen, atau investor.
+   - **Jadikan website**: asistenmu membangun website tampilan (HTML, CSS, JavaScript) di foldernya sendiri. Kamu melihatnya langsung di BWA, merevisinya dengan mengklik bagian yang mau diubah, lalu mengekspornya sebagai zip siap unggah. Jalur ini juga bisa dimulai langsung dari tahap Ide, tanpa topologi.
 
 ## Pasang
 
@@ -86,7 +87,7 @@ Untuk melanjutkan proyek di sesi baru, ketik `/bwa task` (atau `/bwa task p_xxxx
 - Timeout di Pengaturan membatasi lama agent menjawab satu job setelah mengambilnya. Waktu menunggu di antrean tidak dihitung.
 - Satu sesi mengerjakan satu job dalam satu waktu. PRD terdiri dari dua job, jadi lebih cepat kalau ada dua sesi yang standby.
 - Kualitas dan kecepatan ditentukan model agent itu sendiri. Untuk ganti model di tengah jalan (misalnya Sonnet untuk ide, Opus untuk topologi dan task): tekan Esc, jalankan `/model`, lalu ketik `/bwa` atau "lanjut". Job yang masuk selama jeda menunggu di antrean sekitar dua menit.
-- Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima.
+- Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima. Satu-satunya pengecualian adalah pekerjaan website, yang hanya menulis ke folder website proyek itu lewat alat `website_*` milik BWA.
 
 </details>
 
@@ -100,6 +101,19 @@ Setiap kali kamu menjalankan agent di UI, BWA menaruh prompt-nya di antrean. Ses
 ## Jalur PRD
 
 Dari topologi, klik **Lanjut: pilih jalur** lalu **Tulis PRD**. Agent 3 menulis strategi dan rincian kebutuhan secara paralel, lalu BWA menyusunnya bersama topologi yang sudah kamu edit menjadi satu dokumen: ringkasan, latar belakang, tujuan dan batasan, metrik keberhasilan, persona, platform dan arsitektur, entitas data, cakupan fitur per modul (prioritas MoSCoW, kebutuhan FR-xx), integrasi, dependensi, user story dengan kriteria penerimaan, alur pengguna, kebutuhan non-fungsional, rencana rilis, risiko, pertanyaan terbuka, dan glosarium. Diagram Mermaid tampil sebagai gambar di GitHub dan Notion. Kamu bisa melihat pratinjau, mengedit (tersimpan otomatis), menyalin, atau mengunduh `.md`-nya.
+
+## Jalur Website
+
+Pilih **Jadikan website** setelah topologi, atau **Langsung bangun website** di tahap Ide untuk melewati topologi. BWA membuat folder untuk websitenya di `Documents\BWA\<nama proyek>` (lokasinya bisa diganti di Pengaturan → Lanjutan), lalu asistenmu menulis seluruh websitenya dalam satu kali kerja lewat alat MCP `website_*` milik BWA, yang tidak bisa menjangkau apa pun di luar folder itu.
+
+- **Bangun**: tambahkan keinginan kalau ada (warna, gaya, bagian). Websitenya HTML, CSS, dan JavaScript biasa, responsif, berbahasa Indonesia kecuali kamu minta lain, dan tidak memuat apa pun dari internet, jadi tetap jalan tanpa internet dan dari zip.
+- **Pratinjau**: website berjalan di dalam BWA dengan alamatnya sendiri (`http://p-<id>.localhost:<port>/`), dalam lebar HP, tablet, atau desktop, dan memuat ulang sendiri saat ada berkas yang berubah.
+- **Revisi**: di mode Revisi, klik bagian halaman lalu tulis perubahannya. Kirim sekarang, atau tambahkan ke daftar dan kirim seluruh daftar dalam satu kali kerja. Klik dua kali pada teks biasa untuk mengeditnya langsung, tanpa AI.
+- **Riwayat**: BWA menyalin website sebelum setiap perubahan (satu salinan per pekerjaan AI), menyimpan 20 terakhir, dan bisa membatalkan atau memulihkan salinan mana pun.
+- **Gambar**: seret gambarmu sendiri ke layar; selebihnya asisten memilih foto berlisensi terbuka dari [Openverse](https://openverse.org) (CC0, Public Domain Mark, CC BY, CC BY-SA), menyimpannya ke folder, dan BWA menulis kreditnya di footer setiap halaman yang menampilkannya. Tanpa API key, Openverse membolehkan 20 pencarian per menit dan 200 per hari untuk satu alamat internet.
+- **Ekspor**: unduh zip berisi website di akar zip dan `CARA-MENGUNGGAH.txt`, panduan untuk Netlify Drop, GitHub Pages, dan hosting cPanel.
+
+Di aplikasi Claude, izinkan alat BWA secara permanen saat diminta. Kalau tidak, membangun website akan meminta izin sekali untuk setiap berkas. Perintah `/bwa` di Claude Code sudah mengizinkannya.
 
 ## Untuk pengembang
 
@@ -161,6 +175,8 @@ server/agents/         prompt dan normalisasi Agent 1 (ide), 2 (topologi), 3 (ta
 server/llm.ts          titik masuk otak: chat() → server/brainQueue.ts (MCP) atau 9router (opsional)
 server/brainQueue.ts   antrean job untuk otak MCP (long-poll, timeout, status standby, serah-terima)
 server/connect.ts      sambungkan satu klik untuk Claude Code dan Codex
+server/website/        jalur Website: akses berkas yang aman, folder, versi, server pratinjau, foto, kredit, ekspor
+server/agents/website.ts  instruksi untuk pekerjaan website asisten (bangun, revisi)
 bridge/                MCP server (stdio) dan CLI untuk agent coding
 plugins/bwa/           plugin Claude Code (/bwa:start); juga dipasang sebagai /bwa oleh tombol Hubungkan, dan codex/ sebagai $bwa
 .claude-plugin/        marketplace plugin untuk repository ini
@@ -168,7 +184,8 @@ electron/main.ts       aplikasi desktop: server di dalam aplikasi, jendela, tray
 electron/platform.ts   yang berbeda di tiap sistem operasi: menu aplikasi, pesan saat menutup jendela
 shared/types.ts        model data bersama
 shared/setupGuide.ts   logika langkah panduan Hubungkan asisten AI; teksnya di src/lib/setupGuide.ts
-src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Topologi, Task, PRD
+src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Topologi, Task, PRD, Website
+src/website/picker.js  pemilih elemen yang ditambahkan pratinjau ke setiap halaman website
 src/lib/editions.ts    isi tiap edisi: judul, nama sekolah, logo, gambar, daftar pembuat
 src/lib/brand.ts       edisi yang sedang dibangun, dan kutipan
 editions/              berkas merek tiap edisi (telkom, umum); hanya yang dipilih yang ikut dibangun
@@ -181,6 +198,7 @@ scripts/               build desktop, ikon, tes
 
 - Server hanya mendengarkan di 127.0.0.1 dan menolak Host atau Origin selain localhost, jadi situs web lain tidak bisa memanggilnya.
 - Menyambungkan agent hanya mengubah konfigurasinya setelah kamu setuju, dan hanya entri milik BWA.
+- Alat website hanya menjangkau folder website proyek itu: jalur yang keluar folder, nama perangkat Windows, dan tautan yang menunjuk ke luar ditolak. Pratinjau berjalan di port-nya sendiri, di `p-<id>.localhost`, yang ditolak API sebagai origin.
 - Untuk mengakses BWA dari perangkat lain, set `HOST=0.0.0.0` dan `BWA_ALLOWED_HOSTS` dengan sadar.
 
 ## Lisensi

@@ -86,7 +86,12 @@ export function headingSlug(text: string) {
 }
 
 export function downloadText(fileName: string, text: string, type = "text/markdown;charset=utf-8") {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+  downloadBlob(fileName, new Blob([text], { type }));
+}
+
+/** Saves a file the page already holds. In the desktop app Electron asks where to save it. */
+export function downloadBlob(fileName: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = fileName;

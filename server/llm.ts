@@ -163,6 +163,11 @@ export interface ChatOptions {
   signal?: AbortSignal;
   onProgress?: (p: { chars: number; reasoningChars: number }) => void;
   onStatus?: (message: string) => void;
+  /**
+   * A website job (MCP brain only): the assistant writes this project's website through the website_* tools and
+   * answers with a short summary, instead of answering from the text alone.
+   */
+  website?: { projectId: string };
 }
 
 export interface ChatResult {

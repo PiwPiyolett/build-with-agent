@@ -12,6 +12,13 @@ const USE_STEPS = [
   { title: "Jadi task atau dokumen", note: "Asisten mengerjakan task dan mencentangnya, atau menulis dokumen PRD." },
 ];
 
+const WEBSITE_STEPS = [
+  { title: "Pilih jalur Website", note: "Dari Topologi, atau Langsung bangun website di tahap Ide." },
+  { title: "Bangun dengan AI", note: "Tulis keinginan tambahan kalau ada. Asisten menulis seluruh websitenya." },
+  { title: "Revisi", note: "Pilih Revisi, klik bagian yang mau diubah, lalu kirim. Klik dua kali untuk mengedit teks." },
+  { title: "Ekspor", note: "Unduh zip siap unggah, lengkap dengan panduan cara mengunggahnya." },
+];
+
 const QUESTIONS = [
   {
     q: "Apakah BWA berbayar?",
@@ -28,6 +35,22 @@ const QUESTIONS = [
   {
     q: "Kenapa asisten tiba-tiba berhenti?",
     a: "Biasanya percakapannya sudah tertutup. Buka percakapan baru lalu ketik /bwa di Claude, atau $bwa di Codex. Kalau masih belum jalan, buka panduan di atas.",
+  },
+  {
+    q: "Website yang dibuat BWA disimpan di mana?",
+    a: "Di folder Documents\\BWA, satu folder untuk setiap proyek. Lokasinya bisa diganti di Pengaturan > Lanjutan. Salinan versi lamanya disimpan terpisah di folder data BWA, jadi tidak ikut terekspor.",
+  },
+  {
+    q: "Bagaimana kalau hasil AI kurang pas?",
+    a: "Tekan Batalkan di Riwayat versi untuk mundur satu langkah, atau pulihkan versi mana pun dari daftarnya. BWA menyimpan 20 versi terakhir secara otomatis.",
+  },
+  {
+    q: "Foto di websiteku berasal dari mana?",
+    a: "Gambar yang kamu seret ke bagian Gambar dipakai lebih dulu. Selebihnya asisten mengambil foto dari Openverse yang boleh dipakai, dan BWA menulis kreditnya sendiri di bagian bawah halaman.",
+  },
+  {
+    q: "Kenapa aplikasi Claude terus meminta izin saat membangun website?",
+    a: "Asisten menulis setiap berkas lewat alat BWA, dan aplikasi Claude bisa meminta izin untuk tiap alat. Pilih izinkan selalu untuk alat BWA supaya tidak ditanya terus. Lewat perintah /bwa di Claude Code, izin itu sudah diberikan.",
   },
 ];
 
@@ -83,6 +106,15 @@ export function HelpPage() {
           <div className="eyebrow mb-1.5">Cara pakai</div>
           <h2 className="display text-[20px] leading-tight tracking-[-0.02em] text-ink">Dari satu kalimat sampai jadi</h2>
           <StepRow steps={USE_STEPS} />
+        </section>
+
+        <section className="glass-card col-span-6 rounded-3xl p-[22px]">
+          <div className="eyebrow mb-1.5">Website</div>
+          <h2 className="display text-[20px] leading-tight tracking-[-0.02em] text-ink">Membuat website</h2>
+          <p className="mt-1 text-[14.5px] text-steel">
+            Asisten AI membuat website tampilan (HTML, CSS, dan JavaScript) yang bisa dibuka tanpa internet, lalu kamu melihat dan memperbaikinya langsung di BWA.
+          </p>
+          <StepRow steps={WEBSITE_STEPS} />
         </section>
 
         <section className="glass-card col-span-6 rounded-3xl px-[22px] py-2" aria-label="Tanya jawab">

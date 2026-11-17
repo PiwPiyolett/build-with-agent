@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Check, Plus, Router, X } from "lucide-react";
+import { ArrowRight, Check, Globe, Plus, Router, X } from "lucide-react";
 import type { IdeaDimension, IdeaDirection, IdeaOption, Project, Selections } from "../../shared/types";
 import type { AgentRunner } from "../components/AgentRun";
 import { useConfirm, useToast } from "../components/ui";
+import { WishesDialog } from "../components/WebsiteWishes";
 import { api } from "../lib/api";
 import { cx, randomId } from "../lib/format";
 import { navigate, projectHref } from "../lib/router";
+import { websiteBuildStep } from "./WebsiteStage";
 
 interface Props {
   project: Project;
@@ -18,6 +20,7 @@ export function IdeaStage({ project, setProject, runner }: Props) {
   const confirm = useConfirm();
   const [sel, setSel] = useState<Selections>(project.selections);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [quickOpen, setQuickOpen] = useState(false);
   const pending = useRef<Selections | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoRan = useRef(false);
@@ -202,6 +205,25 @@ export function IdeaStage({ project, setProject, runner }: Props) {
     );
   };
 
+  /** The quick path: the brief, then the whole website, skipping the feature map. */
+  const buildWebsiteNow = async (wishes: string) => {
+    setQuickOpen(false);
+    await flush();
+    void runner.start(
+      [
+        { agent: 1, label: "Merangkum pilihanmu menjadi brief proyek", path: `/projects/${project.id}/agents/idea/brief` },
+        websiteBuildStep(project.id, { wishes }),
+      ],
+      {
+        onStep: (i, result) => i === 0 && setProject(result as Project),
+        onDone: (results) => {
+          setProject(results[1] as Project);
+          navigate(projectHref(project.id, "website"));
+        },
+      },
+    );
+  };
+
   const picked = Object.values(sel.choices).reduce((n, ids) => n + ids.length, 0);
   const direction = idea.directions.find((d) => d.id === sel.directionId);
 
@@ -289,7 +311,16 @@ export function IdeaStage({ project, setProject, runner }: Props) {
                   <span className="text-steel"> · yang kosong akan dipilihkan Agent 1</span>
                 )}
               </div>
-              <div className="flex flex-1 justify-end gap-2">
+              <div className="flex flex-1 flex-wrap justify-end gap-2">
+                {project.website ? (
+                  <a className="btn btn-secondary" href={projectHref(project.id, "website")}>
+                    <Globe size={16} /> Lihat website
+                  </a>
+                ) : (
+                  <button className="btn btn-secondary" onClick={() => setQuickOpen(true)} disabled={runner.busy} title="Tanpa topologi: brief langsung dijadikan website">
+                    <Globe size={16} /> Langsung bangun website
+                  </button>
+                )}
                 {project.topology && (
                   <a className="btn btn-secondary" href={projectHref(project.id, "topology")}>
                     Lihat topologi
@@ -304,6 +335,15 @@ export function IdeaStage({ project, setProject, runner }: Props) {
           </div>
         </div>
       </div>
+      <WishesDialog
+        open={quickOpen}
+        title="Langsung bangun website?"
+        body="Agent 1 merangkum pilihanmu menjadi brief, lalu asisten AI membangun seluruh website darinya tanpa topologi fitur. Hasilnya tampil di layar Website, dan topologi tetap bisa dibuat nanti."
+        confirmLabel="Bangun website"
+        busy={runner.busy}
+        onClose={() => setQuickOpen(false)}
+        onConfirm={(wishes) => void buildWebsiteNow(wishes)}
+      />
     </div>
   );
 }

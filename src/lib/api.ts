@@ -8,6 +8,10 @@ import type {
   PublicSettings,
   RouterStatus,
   Topology,
+  WebsiteElement,
+  WebsiteFile,
+  WebsiteVersion,
+  WebsiteView,
 } from "../../shared/types";
 
 /** Identifies this browser tab, so live updates caused by our own requests can be ignored. */
@@ -108,6 +112,8 @@ export interface SettingsPatch {
   temperature?: number;
   maxTokens?: number;
   timeoutSec?: number;
+  /** where new website folders go; "" = Documents\BWA */
+  websiteRoot?: string;
 }
 
 export const api = {
@@ -124,6 +130,8 @@ export const api = {
   routerStatus: () => request<RouterStatus>("GET", "/llm/status"),
   bridge: () => request<BridgeInfo>("GET", "/bridge"),
   start9router: () => request<{ ok: true }>("POST", "/system/start-9router"),
+  /** Desktop only: Windows' own folder dialog; folder is null when the user cancels. */
+  pickFolder: () => request<{ folder: string | null }>("POST", "/system/pick-folder"),
 
   projects: () => request<ProjectSummary[]>("GET", "/projects"),
   createProject: (prompt: string) => request<Project>("POST", "/projects", { prompt }),
@@ -138,7 +146,43 @@ export const api = {
   deleteTask: (id: string, taskId: string) => request<Project>("DELETE", `/projects/${id}/tasks/${taskId}`),
   savePrd: (id: string, markdown: string) =>
     request<{ prd: PrdDoc; updatedAt: string }>("PUT", `/projects/${id}/prd`, { markdown }),
+
+  website: (id: string) => request<WebsiteView>("GET", `/projects/${id}/website`),
+  /** Makes the website folder the first time and moves the project to the Website stage. */
+  openWebsitePath: (id: string) => request<WebsiteView>("POST", `/projects/${id}/website`),
+  undoWebsite: (id: string) => request<WebsiteView & { undone: WebsiteVersion }>("POST", `/projects/${id}/website/undo`),
+  restoreWebsiteVersion: (id: string, n: number) =>
+    request<WebsiteView & { saved: WebsiteVersion }>("POST", `/projects/${id}/website/versions/${n}/restore`),
+  editWebsiteText: (id: string, body: { file: string; index: number; before: string; text: string }) =>
+    request<WebsiteView>("POST", `/projects/${id}/website/edit-text`, body),
+  openWebsiteFolder: (id: string) => request<{ ok: true }>("POST", `/projects/${id}/website/open-folder`),
+  /** Tambah ke daftar: waits for Kirim semua */
+  addWebsiteRevision: (id: string, body: { request: string; element: WebsiteElement | null }) =>
+    request<WebsiteView>("POST", `/projects/${id}/website/revisions`, body),
+  removeWebsiteRevision: (id: string, revisionId: string) =>
+    request<WebsiteView>("DELETE", `/projects/${id}/website/revisions/${revisionId}`),
+  /** A picture dropped on the Website screen, as base64: BWA's API only takes JSON. */
+  uploadWebsiteAsset: (id: string, body: { name: string; data: string }) =>
+    request<WebsiteView & { file: WebsiteFile }>("POST", `/projects/${id}/website/assets`, body),
 };
+
+/** Ekspor: the website as a zip, with the file name the server gives it ("Kafe Senja.zip"). */
+export async function exportWebsite(id: string): Promise<{ name: string; blob: Blob }> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/projects/${id}/website/export.zip`, { headers: { "x-bwa-client": CLIENT_ID } });
+  } catch {
+    throw new ApiError("Server BWA tidak merespons.", 0, serverDownHint());
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(data.error || `HTTP ${res.status}`, res.status, data.hint);
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const name = encoded ? decodeURIComponent(encoded) : "website.zip";
+  return { name, blob: await res.blob() };
+}
 
 export class AgentError extends Error {
   hint?: string;

@@ -133,6 +133,8 @@ async function startBackend(): Promise<boolean> {
   process.env.BWA_BRIDGE_DIR = path.join(unpackedRoot, "dist-electron", "bridge");
   process.env.BWA_BRIDGE_COMMAND = process.execPath;
   process.env.BWA_DIST_DIR = path.join(appRoot, "dist");
+  // Website folders go in Documents\BWA. Windows often moves Documents into OneDrive, which only Electron knows.
+  process.env.BWA_DOCUMENTS_DIR = app.getPath("documents");
   process.env.PORT = String(PORT);
   process.env.HOST = HOST;
 
@@ -143,10 +145,26 @@ async function startBackend(): Promise<boolean> {
   }
 
   const server = (await import(pathToFileURL(path.join(here, "server.mjs")).href)) as {
-    startServer: (opts: { port: number; host: string }) => Promise<{ url: string; close: () => Promise<void> }>;
+    startServer: (opts: {
+      port: number;
+      host: string;
+      openPath: (folder: string) => Promise<unknown>;
+      pickFolder: () => Promise<string | null>;
+    }) => Promise<{ url: string; close: () => Promise<void> }>;
   };
   try {
-    const running = await server.startServer({ port: PORT, host: HOST });
+    const running = await server.startServer({
+      port: PORT,
+      host: HOST,
+      // Buka folder on the Website screen: Electron's own way of showing a folder in Explorer or Finder.
+      openPath: (folder) => shell.openPath(folder),
+      // Settings > Lanjutan > Pilih folder: the system's folder dialog, on top of BWA's window.
+      pickFolder: async () => {
+        const options: Electron.OpenDialogOptions = { title: "Pilih lokasi folder website", properties: ["openDirectory", "createDirectory"] };
+        const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
+    });
     stopServer = running.close;
     return true;
   } catch (err) {

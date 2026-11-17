@@ -16,21 +16,24 @@ interface Props {
   onOpenTasks: () => void;
   onWritePrd: () => void;
   onOpenPrd: () => void;
+  /** makes the website folder the first time, then opens the Website screen */
+  onOpenWebsite: () => void;
 }
 
-/** The fork after the feature map: build it with coding agents, or write a PRD to share. */
-export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, onOpenTasks, onWritePrd, onOpenPrd }: Props) {
+/** The fork after the feature map: build it with coding agents, write a PRD to share, or make a website. */
+export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, onOpenTasks, onWritePrd, onOpenPrd, onOpenWebsite }: Props) {
   const tasks = project.tasks.length;
   const done = project.tasks.filter((t) => t.status === "done").length;
   const prd = project.prd;
+  const website = project.website;
 
   return (
-    <Modal open={open} onClose={onClose} eyebrow="Langkah berikutnya" title="Mau diapakan idenya?" width="max-w-4xl">
+    <Modal open={open} onClose={onClose} eyebrow="Langkah berikutnya" title="Mau diapakan idenya?" width="max-w-6xl">
       <p className="text-[14.5px] text-ink-2">
-        Topologi fiturnya sudah siap. Pilih jalurnya, dan jalur yang satu lagi tetap bisa diambil kapan saja.
+        Topologi fiturnya sudah siap. Pilih jalurnya. Jalur lain tetap bisa diambil kapan saja.
       </p>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
+      <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <section className="path-card">
           <div className="path-art" aria-hidden>
             <div className="led-strip led-strip-lg">
@@ -121,6 +124,41 @@ export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, o
                 Tulis PRD <ArrowRight size={16} />
               </button>
             )}
+          </div>
+        </section>
+
+        <section className="path-card">
+          <div className="path-art items-start" aria-hidden>
+            <div className="site-glyph">
+              <span />
+              <i style={{ width: "58%" }} />
+              <i style={{ width: "88%" }} />
+              <i style={{ width: "70%" }} />
+            </div>
+          </div>
+          <div className="eyebrow mt-4">Langsung terlihat</div>
+          <h3 className="display mt-1 text-[21px] leading-tight text-ink">Jadikan website</h3>
+          <p className="mt-2 text-[14px] leading-relaxed text-ink-2">
+            Asisten AI membuat website tampilan (HTML, CSS, dan JavaScript) di satu folder di Documents. Hasilnya langsung
+            tampil di BWA, dan bagian yang kurang pas tinggal diklik.
+          </p>
+          <ul className="mt-3 space-y-1.5 text-[13.5px] text-ink-2">
+            {["Pratinjau ukuran HP, tablet, dan desktop", "Klik dua kali pada teks untuk mengeditnya", "Riwayat versi dengan tombol Batalkan"].map((x) => (
+              <li key={x} className="flex gap-2">
+                <Check size={15} className="mt-0.5 shrink-0 text-pair-green" /> {x}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-auto pt-5">
+            {website && (
+              <p className="mb-2.5 text-[12.5px] text-steel">
+                Folder dibuat {timeAgo(website.createdAt)}
+                {website.versions.length ? ` · ${website.versions.length} versi` : ""}
+              </p>
+            )}
+            <button className="btn btn-primary" onClick={onOpenWebsite} disabled={busy}>
+              {website ? "Buka website" : "Buat website"} <ArrowRight size={16} />
+            </button>
           </div>
         </section>
       </div>

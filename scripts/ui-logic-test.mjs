@@ -4,6 +4,7 @@
 import { nextGlowSpot } from "../src/lib/glow.ts";
 import { projectProgress } from "../src/lib/projectProgress.ts";
 import { parseHash } from "../src/lib/router.ts";
+import { readPickerMessage } from "../src/lib/websitePreview.ts";
 
 let failures = 0;
 const check = (ok, label) => {
@@ -21,6 +22,7 @@ check(parseHash("#/entah").name === "home", "alamat tidak dikenal kembali ke Hal
 
 const project = parseHash("#/p/p_123/tasks");
 check(project.name === "project" && project.id === "p_123" && project.stage === "tasks", "alamat proyek tetap bekerja");
+check(parseHash("#/p/p_123/website").stage === "website", "#/p/<id>/website membuka layar Website");
 
 // ---------- progress on a Riwayat card ----------
 
@@ -57,6 +59,46 @@ check(line(p) === "Ide:done Topologi:done PRD:done Selesai:current", "PRD sudah 
 
 p = projectProgress({ stage: "prd", taskStrip: strip(1, 1) });
 check(p.percent === 50, "PRD ditulis setelah task dibagi: progres task tetap terlihat");
+
+// The Website path: done once the site has a front page, and the quick path never shows a Topologi step.
+p = projectProgress({ stage: "website", taskStrip: [], website: "empty", hasTopology: true });
+check(p.percent === null && line(p) === "Ide:done Topologi:done Website:current Selesai:todo", "jalur Website, belum ada halaman");
+p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: true });
+check(line(p) === "Ide:done Topologi:done Website:done Selesai:current", "jalur Website dengan index.html: proyek selesai");
+p = projectProgress({ stage: "website", taskStrip: [], website: "empty", hasTopology: false });
+check(line(p) === "Ide:done Website:current Selesai:todo", "jalur cepat tanpa Topologi tidak menampilkan langkah Topologi");
+p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: false });
+check(line(p) === "Ide:done Website:done Selesai:current", "jalur cepat yang sudah punya halaman: selesai");
+
+// ---------- messages from the website preview ----------
+
+const PREVIEW = "http://p-ab12.localhost:51457/";
+const FROM = "http://p-ab12.localhost:51457";
+const select = {
+  type: "bwa:select",
+  file: "index.html",
+  index: 8,
+  editable: true,
+  selector: "body > header > h1",
+  tag: "h1",
+  html: "<h1>Toko</h1>",
+  text: "Toko",
+  rect: { x: 0, y: 0, width: 10, height: 10 },
+};
+check(readPickerMessage(FROM, select, PREVIEW)?.type === "bwa:select", "pesan dari pratinjau proyek ini diterima");
+check(readPickerMessage("http://p-cd34.localhost:51457", select, PREVIEW) === null, "pesan dari pratinjau proyek lain ditolak");
+check(readPickerMessage("http://127.0.0.1:3900", select, PREVIEW) === null, "pesan dari alamat lain ditolak");
+check(readPickerMessage(FROM, select, null) === null, "tanpa pratinjau, tidak ada pesan yang diterima");
+check(readPickerMessage(FROM, { ...select, type: "bwa:hapus-semua" }, PREVIEW) === null, "jenis pesan yang tidak dikenal ditolak");
+check(readPickerMessage(FROM, "bwa:select", PREVIEW) === null, "pesan yang bukan objek ditolak");
+const edit = { type: "bwa:edit-text", file: "index.html", index: 8, before: "Toko", text: "Toko Kue" };
+check(readPickerMessage(FROM, edit, PREVIEW)?.type === "bwa:edit-text", "edit teks yang lengkap diterima");
+check(readPickerMessage(FROM, { ...edit, index: "8" }, PREVIEW) === null, "edit teks dengan nomor elemen yang bukan angka ditolak");
+check(readPickerMessage(FROM, { ...edit, text: 5 }, PREVIEW) === null, "edit teks tanpa teks ditolak");
+check(
+  readPickerMessage(FROM, { type: "bwa:edit-refused", file: "index.html", index: null, reason: "made-by-script" }, PREVIEW)?.type === "bwa:edit-refused",
+  "penolakan edit untuk elemen buatan JavaScript diterima",
+);
 
 // ---------- where the moving red glow goes next ----------
 
