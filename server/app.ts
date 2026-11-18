@@ -39,6 +39,7 @@ import * as ops from "./taskOps.ts";
 import { HttpError, isRecord, pick, str, strList } from "./util.ts";
 import { startPreview } from "./website/preview.ts";
 import * as website from "./website/site.ts";
+import * as references from "./references/store.ts";
 
 const PORT = Number(process.env.PORT || 3900);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -92,7 +93,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 app.onError((err, c) => {
-  if (err instanceof HttpError) return c.json({ error: err.message, hint: err.hint }, err.status);
+  if (err instanceof HttpError) return c.json({ ...err.data, error: err.message, hint: err.hint }, err.status);
   if (err instanceof LlmError) return c.json({ error: err.message, hint: err.hint, code: err.code }, 502);
   console.error(err);
   return c.json({ error: (err as Error).message || "Terjadi kesalahan di server." }, 500);
@@ -344,6 +345,7 @@ app.patch("/api/projects/:id", async (c) => {
 app.delete("/api/projects/:id", (c) => {
   deleteProject(c.req.param("id"));
   website.removeWebsiteData(c.req.param("id"));
+  references.removeReferenceData(c.req.param("id"));
   return c.json({ ok: true });
 });
 
@@ -528,6 +530,24 @@ app.post("/api/projects/:id/website/assets", async (c) =>
 
 app.delete("/api/projects/:id/website/revisions/:revisionId", (c) =>
   c.json(website.removeRevision(c.req.param("id"), c.req.param("revisionId"), sourceOf(c))),
+);
+
+// ---------- reference documents (imported PRDs, briefs and pictures) ----------
+
+app.get("/api/projects/:id/references", (c) => c.json(references.listReferences(c.req.param("id"))));
+
+/** One file per request, as base64 in JSON: { name, data, conflict? }. */
+app.post("/api/projects/:id/references", async (c) =>
+  c.json(await references.addReference(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.delete("/api/projects/:id/references/:refId", (c) =>
+  c.json(references.removeReference(c.req.param("id"), c.req.param("refId"), sourceOf(c))),
+);
+
+/** A picture's description: { caption }. */
+app.patch("/api/projects/:id/references/:refId", async (c) =>
+  c.json(references.setCaption(c.req.param("id"), c.req.param("refId"), (await readBody(c)).caption, sourceOf(c))),
 );
 
 // ---------- topology & tasks edits (web UI) ----------

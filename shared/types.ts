@@ -265,6 +265,27 @@ export interface WebsiteState {
   credits: PhotoCredit[];
 }
 
+// ---------- reference documents (imported PRDs, briefs and pictures) ----------
+
+/** A document or picture the user imported as a reference. Its files live in DATA_DIR/references/<project id>/. */
+export interface ReferenceDoc {
+  id: string;
+  /** the file name as the user knows it, e.g. "PRD Toko Kue.docx" */
+  name: string;
+  kind: "text" | "image";
+  /** for pictures: image/png, image/jpeg or image/webp */
+  mime?: string;
+  /** bytes of the original file */
+  size: number;
+  addedAt: string;
+  /** length of the text read from it; 0 for a picture */
+  chars: number;
+  /** a one-time summary for a very long document, made for the agents (null until made) */
+  summary: string | null;
+  /** for pictures: the user's short description, for assistants that cannot see pictures */
+  caption: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -280,6 +301,8 @@ export interface Project {
   tasks: Task[];
   prd: PrdDoc | null;
   website: WebsiteState | null;
+  /** imported reference documents and pictures, oldest first; at most 20 */
+  references: ReferenceDoc[];
   activity: ActivityEntry[];
 }
 
