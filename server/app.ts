@@ -8,6 +8,7 @@ import { stream, streamSSE } from "hono/streaming";
 import type { AgentEvent, HandoverMode, Project, RouterStatus, Selections, Task } from "../shared/types.ts";
 import * as ideaAgent from "./agents/idea.ts";
 import * as topologyAgent from "./agents/topology.ts";
+import * as assessAgent from "./agents/assess.ts";
 import * as tasksAgent from "./agents/tasks.ts";
 import { prdFileName, writePrd } from "./agents/prd.ts";
 import {
@@ -411,6 +412,60 @@ app.post("/api/projects/:id/agents/idea/brief", async (c) => {
       p.brief = brief;
       p.name = brief.name || p.name;
       pushActivity(p, "agent-1", "menyusun brief proyek");
+      return p;
+    });
+  });
+});
+
+// ---------- import: assess the imported documents, then start where the user chose ----------
+
+app.post("/api/projects/:id/agents/import/assess", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  if (!getProject(id).references.some((r) => r.kind === "text")) {
+    throw new HttpError(400, "Tambahkan dokumen teks dulu (PRD, brief, atau catatan). Gambar saja belum bisa dinilai.");
+  }
+  return agentStream(c, "idea", async (run) => {
+    const result = await assessAgent.assess(getProject(id), run);
+    return mutateProject(id, source, (p) => {
+      p.assessment = { ...result, at: new Date().toISOString(), chosen: null };
+      const present = result.checklist.filter((i) => i.present).length;
+      pushActivity(p, "agent-1", `menilai dokumen acuan (${present} dari ${result.checklist.length} butir ada)`);
+      return p;
+    });
+  });
+});
+
+/** { start: "idea" | "topology" | "path" }: Ide needs no AI; Topologi gets a brief; the choice of path also a topology. */
+app.post("/api/projects/:id/agents/import/start", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  const start = (await readBody(c)).start;
+  if (start !== "idea" && start !== "topology" && start !== "path") {
+    throw new HttpError(400, "Titik mulai harus idea, topology, atau path.");
+  }
+  const project = getProject(id);
+  if (!project.assessment) throw new HttpError(409, "Nilai dokumen acuannya dulu sebelum memilih titik mulai.");
+  if (start !== "idea" && (project.brief || project.topology)) {
+    throw new HttpError(409, "Proyek ini sudah punya brief atau topologi. Lanjutkan dari sana supaya hasil kerjamu tidak tertimpa.");
+  }
+  return agentStream(c, "idea", async (run) => {
+    if (start !== "idea") {
+      const brief = await assessAgent.briefFromDocuments(getProject(id), run);
+      mutateProject(id, source, (p) => {
+        p.brief = brief;
+        p.name = brief.name || p.name;
+        pushActivity(p, "agent-1", "menyusun brief proyek dari dokumen acuan");
+      });
+    }
+    const topology = start === "path" ? await topologyAgent.generate(getProject(id), run) : null;
+    return mutateProject(id, source, (p) => {
+      if (topology) {
+        p.topology = topology;
+        pushActivity(p, "agent-2", `memetakan ${topology.nodes.length} node fitur dari dokumen acuan`);
+      }
+      p.stage = start === "path" ? "topology" : "idea";
+      if (p.assessment) p.assessment.chosen = start;
       return p;
     });
   });
@@ -901,6 +956,17 @@ app.post("/api/agent/projects/:id/website/photos/use", async (c) => {
   const file = await website.agentUsePhoto(c.req.param("id"), agentName(body.agent), str(body.photo_id, 100), str(body.name, 60));
   return c.json({ file, markdown: website.usedPhotoMarkdown(file) });
 });
+
+/** get_reference_doc: one part of an imported document's text (?part=1 by default). */
+app.get("/api/agent/projects/:id/references/:refId/text", (c) => {
+  const part = Number(c.req.query("part") ?? 1);
+  return c.json({ markdown: references.referencePart(c.req.param("id"), c.req.param("refId"), part) });
+});
+
+/** get_reference_image: an imported picture as base64 with its description (data is null when it is too big). */
+app.get("/api/agent/projects/:id/references/:refId/image", (c) =>
+  c.json(references.referenceImage(c.req.param("id"), c.req.param("refId"))),
+);
 
 /** website_design_guide: design references from the ui-ux-pro-max data, searched by BWA. */
 app.get("/api/agent/projects/:id/website/design", (c) => {

@@ -17,7 +17,7 @@ import { call, resolveProjectId, withWarnings } from "./client.mjs";
 const INSTRUCTIONS = `BWA is the planning app for the software project you are working on. It holds the brief, the feature topology and an ordered task backlog.
 Workflow: call get_project_context once, then get_next_task (claim=true), implement the task in the current repository until its acceptance criteria are met, verify it, then call complete_task with a summary and the changed files. Repeat until no task is left.
 Use block_task when you need a human decision, add_task_note for progress on long tasks, and create_task for necessary work that is not planned. Never mark a task done unless its acceptance criteria are met.
-Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with one exception: a website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), still with no other tools, and its output is a short summary.
+Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with two exceptions. A job whose INPUT lists the user's reference documents may read them with get_reference_doc and get_reference_image. A website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), plus those two reference tools, still with no other tools, and its output is a short summary.
 When wait_for_brain_job returns a "BWA handover", brain mode is over: stop polling and follow the handover, which makes you the project's coding agent.
 Changing models: BWA cannot choose your model; whatever model this session runs answers the jobs. You cannot switch it yourself either. If the user interrupts brain mode to change models (or asks how), tell them to switch with /model (or the app's model picker), then resume calling wait_for_brain_job when they say to continue. Jobs sent meanwhile wait in BWA's queue for about two minutes, so nothing is lost.`;
 
@@ -39,7 +39,9 @@ function agentName() {
 function tool(name, config, handler) {
   server.registerTool(name, config, async (args, extra) => {
     try {
-      return { content: [{ type: "text", text: await handler(args ?? {}, extra) }] };
+      const out = await handler(args ?? {}, extra);
+      // Most tools answer with text; one that returns MCP content itself (a picture) passes it through.
+      return typeof out === "string" ? { content: [{ type: "text", text: out }] } : out;
     } catch (err) {
       return { content: [{ type: "text", text: `Error: ${err?.message ?? err}` }], isError: true };
     }
@@ -419,6 +421,49 @@ tool(
   },
 );
 
+// ---------- reference documents: the PRDs, briefs and pictures the user imported ----------
+
+const reference = { ref_id: z.string().describe('Reference id from the job\'s "Reference documents" list, e.g. "r_1a2b3c4d".') };
+
+tool(
+  "get_reference_doc",
+  {
+    title: "Read a reference document",
+    description:
+      "Read the text of a document the user imported into a BWA project (a PRD, brief or notes), in parts of 20,000 characters. " +
+      "Use it when a job lists the document only as a summary or opening and you need its details. Part 1 says how many parts there are.",
+    inputSchema: {
+      ...project,
+      ...reference,
+      part: z.number().int().min(1).optional().describe("Which part to read. Default 1."),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, ref_id, part }) => {
+    const id = await resolveProjectId(project_id);
+    const params = new URLSearchParams({ part: String(part ?? 1) });
+    return (await call("GET", `/projects/${id}/references/${encodeURIComponent(ref_id)}/text?${params}`, undefined, agentName())).markdown;
+  },
+);
+
+tool(
+  "get_reference_image",
+  {
+    title: "Look at a reference picture",
+    description:
+      "See a picture the user imported into a BWA project as an example of the look they want, with their description of it. " +
+      "A picture too large to show comes back as its description only.",
+    inputSchema: { ...project, ...reference },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, ref_id }) => {
+    const id = await resolveProjectId(project_id);
+    const image = await call("GET", `/projects/${id}/references/${encodeURIComponent(ref_id)}/image`, undefined, agentName());
+    const text = { type: "text", text: image.markdown };
+    return { content: image.data ? [{ type: "image", data: image.data, mimeType: image.mime }, text] : [text] };
+  },
+);
+
 // ---------- brain mode: answer the prompts of BWA's Agent 1, 2 and 3 instead of 9router ----------
 
 const job = { job_id: z.string().describe('Brain job id from wait_for_brain_job, e.g. "b1a2b3c".') };
@@ -499,7 +544,8 @@ server.registerPrompt(
             "3. Kalau ada job, kerjakan persis sesuai bagian SYSTEM dengan data di bagian INPUT. Biasanya jawabannya satu objek JSON tanpa markdown fence dan tanpa komentar.\n" +
             "4. Kirim jawaban lengkap dengan submit_brain_result (job_id dan output), lalu kembali ke langkah 1.\n" +
             "Untuk job otak, jangan membaca atau mengubah file, menjalankan perintah, atau memakai tool lain. " +
-            "Satu-satunya pengecualian adalah pekerjaan website (bertanda Pembuat Website): tulis website proyek itu hanya lewat alat website_* BWA (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
+            "Pengecualiannya dua. Job yang INPUT-nya memuat dokumen acuan pengguna boleh membacanya dengan get_reference_doc dan get_reference_image. " +
+            "Pekerjaan website (bertanda Pembuat Website) menulis website proyek itu hanya lewat alat website_* BWA (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font) ditambah kedua alat acuan itu, tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
             "Kalau sebuah job benar-benar tidak bisa dijawab, panggil fail_brain_job dengan alasannya.\n" +
             'Kalau wait_for_brain_job mengirim "BWA handover", mode otak selesai: berhenti memanggil wait_for_brain_job dan ikuti instruksi di pesan itu (kamu menjadi agent coding untuk proyek tersebut). ' +
             "Selain itu, berhenti hanya kalau saya minta.\n" +

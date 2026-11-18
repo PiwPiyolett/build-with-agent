@@ -3,7 +3,7 @@ name: start
 description: Sambungkan sesi ini ke BWA. Tanpa argumen = jadi otak AI BWA sampai serah-terima; "task [project_id]" = lanjut mengerjakan task proyek yang sudah ada.
 disable-model-invocation: true
 argument-hint: "[task [project_id]]"
-allowed-tools: mcp__bwa__wait_for_brain_job, mcp__bwa__submit_brain_result, mcp__bwa__fail_brain_job, mcp__bwa__list_projects, mcp__bwa__get_project_context, mcp__bwa__get_prd, mcp__bwa__list_tasks, mcp__bwa__get_next_task, mcp__bwa__get_task, mcp__bwa__claim_task, mcp__bwa__add_task_note, mcp__bwa__complete_task, mcp__bwa__block_task, mcp__bwa__release_task, mcp__bwa__create_task, mcp__bwa__website_list_files, mcp__bwa__website_read_file, mcp__bwa__website_write_file, mcp__bwa__website_delete_file, mcp__bwa__website_search_photos, mcp__bwa__website_use_photo, mcp__bwa__website_design_guide, mcp__bwa__website_use_font
+allowed-tools: mcp__bwa__wait_for_brain_job, mcp__bwa__submit_brain_result, mcp__bwa__fail_brain_job, mcp__bwa__list_projects, mcp__bwa__get_project_context, mcp__bwa__get_prd, mcp__bwa__list_tasks, mcp__bwa__get_next_task, mcp__bwa__get_task, mcp__bwa__claim_task, mcp__bwa__add_task_note, mcp__bwa__complete_task, mcp__bwa__block_task, mcp__bwa__release_task, mcp__bwa__create_task, mcp__bwa__website_list_files, mcp__bwa__website_read_file, mcp__bwa__website_write_file, mcp__bwa__website_delete_file, mcp__bwa__website_search_photos, mcp__bwa__website_use_photo, mcp__bwa__website_design_guide, mcp__bwa__website_use_font, mcp__bwa__get_reference_doc, mcp__bwa__get_reference_image
 ---
 
 # BWA: connect this session
@@ -29,7 +29,8 @@ Done when the `mcp__bwa__*` tools answer and BWA is reachable.
 1. Tell the user in one line that you are ready and they can continue in the BWA app. Remind them to keep this conversation open while they work, and to close it when they finish so their plan's usage is not spent on waiting.
 2. Run the brain loop from the bwa server instructions: `wait_for_brain_job`, answer each job exactly as its SYSTEM section asks, `submit_brain_result`, and poll again with no chat between calls.
    - A reply noting that BWA uses 9router: tell the user once to switch to the MCP brain in BWA's settings, then keep polling.
-   - A website job (titled "Pembuat Website") is the one job that writes files: only with the `website_*` tools and that job's project_id, never your own file tools or commands. Submit a short summary when the site is done.
+   - A job whose INPUT lists the user's reference documents may read them with `get_reference_doc` and `get_reference_image` (that project's id).
+   - A website job (titled "Pembuat Website") is the one job that writes files: only with the `website_*` tools (plus the two reference tools) and that job's project_id, never your own file tools or commands. Submit a short summary when the site is done.
 
 Done when a **BWA handover** arrives (follow it: it makes you this project's coding agent) or the user stops you.
 

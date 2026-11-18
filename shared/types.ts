@@ -286,6 +286,31 @@ export interface ReferenceDoc {
   caption: string;
 }
 
+/** The six things a PRD or brief should say, checked by the import assessor. */
+export type ChecklistKey = "problem" | "users" | "features" | "screens" | "tech" | "constraints";
+
+export interface ChecklistItem {
+  key: ChecklistKey;
+  /** true when the documents say enough about it */
+  present: boolean;
+  /** what the documents say, or what is missing, in a few words */
+  note: string;
+}
+
+/** Where an imported project starts: Ide, Topologi (brief made from the documents), or the choice of path (brief and topology made). */
+export type StartPoint = "idea" | "topology" | "path";
+
+export interface ImportAssessment {
+  /** always the six keys, in the order of ChecklistKey */
+  checklist: ChecklistItem[];
+  /** the assessor's proposal, never further than its own checklist allows */
+  start: StartPoint;
+  reason: string;
+  at: string;
+  /** the start point the user picked, once they picked one */
+  chosen: StartPoint | null;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -303,6 +328,8 @@ export interface Project {
   website: WebsiteState | null;
   /** imported reference documents and pictures, oldest first; at most 20 */
   references: ReferenceDoc[];
+  /** how complete the imported documents are and where to start; null until they are assessed */
+  assessment: ImportAssessment | null;
   activity: ActivityEntry[];
 }
 

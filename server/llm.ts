@@ -168,6 +168,11 @@ export interface ChatOptions {
    * answers with a short summary, instead of answering from the text alone.
    */
   website?: { projectId: string };
+  /**
+   * Set when INPUT lists this project's reference documents (MCP brain only): the assistant may read them with
+   * get_reference_doc and get_reference_image, and no other tool.
+   */
+  references?: { projectId: string };
 }
 
 export interface ChatResult {

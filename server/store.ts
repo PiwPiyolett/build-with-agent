@@ -37,6 +37,7 @@ function withDefaults(raw: Partial<Project> & { id: string }): Project {
     tasks: [],
     prd: null,
     references: [],
+    assessment: null,
     activity: [],
     ...raw,
     selections: { directionId: null, choices: {}, notes: "", ...(raw.selections ?? {}) },

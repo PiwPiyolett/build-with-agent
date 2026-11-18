@@ -27,6 +27,7 @@ import { editText } from "./markup.ts";
 import { previewUrl } from "./preview.ts";
 import { applyCredits } from "./credits.ts";
 import { exportZip } from "./export.ts";
+import { referencesFor } from "../references/context.ts";
 import { designGuide, loadDesignData } from "./design.ts";
 import { prepareFont } from "./fonts.ts";
 import { downloadPhoto, searchPhotos, type Photo } from "./photos.ts";
@@ -227,6 +228,7 @@ async function runJob(
       signal: run.signal,
       onStatus: run.onStatus,
       website: { projectId: id },
+      ...(job.references ? { references: { projectId: id } } : {}),
     });
     const summary = answer.text.trim().slice(0, 600);
     const by = answer.model.replace(/^mcp:/, "");
@@ -251,7 +253,8 @@ export async function runBuild(id: string, opts: { wishes: string; rebuild: bool
   createWebsite(id, source);
   const project = getProject(id);
   const files = listFiles(requireWebsite(project).folder);
-  const job = buildJob(project, { wishes: opts.wishes, files, rebuild: opts.rebuild });
+  const refs = await referencesFor(project, "tasks", run, { images: true });
+  const job = buildJob(getProject(id), { wishes: opts.wishes, files, rebuild: opts.rebuild, references: refs.text });
   return runJob(id, "build", opts.rebuild ? "Sebelum dibangun ulang" : "Sebelum dibangun", job, run, source);
 }
 
@@ -318,7 +321,8 @@ export async function runRevise(id: string, pick: RevisionPick, run: JobRun, sou
   const project = getProject(id);
   const files = listFiles(requireWebsite(project).folder);
   const sent = new Set(pick.revisions.map((r) => r.id));
-  return runJob(id, "revise", "Sebelum revisi", reviseJob(project, pick.revisions, files), run, source, (p) => {
+  const refs = await referencesFor(project, "tasks", run, { images: true });
+  return runJob(id, "revise", "Sebelum revisi", reviseJob(getProject(id), pick.revisions, files, refs.text), run, source, (p) => {
     // Only what this job carried leaves the list: requests added while it ran wait for the next one.
     if (pick.fromList && p.website) p.website.revisions = p.website.revisions.filter((r) => !sent.has(r.id));
   });

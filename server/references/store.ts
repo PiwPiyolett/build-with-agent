@@ -6,6 +6,7 @@ import type { ReferenceDoc } from "../../shared/types.ts";
 import { DATA_DIR, getProject, mutateProject, pushActivity } from "../store.ts";
 import { HttpError, newId, nowIso } from "../util.ts";
 import { extensionOf, readDocument } from "./extract.ts";
+import { PART_CHARS } from "./prompt.ts";
 
 /** Per project, so the data folder cannot swell by accident and the agents' instructions stay sensible. */
 export const MAX_REFERENCES = 20;
@@ -28,6 +29,74 @@ function cleanName(raw: unknown): string {
 
 export function listReferences(projectId: string): ReferenceDoc[] {
   return getProject(projectId).references;
+}
+
+/** The text read from a document when it was imported; "" for a picture or a file that has gone missing. */
+export function referenceText(projectId: string, ref: ReferenceDoc): string {
+  try {
+    return fs.readFileSync(textPath(projectId, ref), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+const count = (n: number) => n.toLocaleString("id-ID");
+
+/** get_reference_doc: one part of a document's text, PART_CHARS long, with where it sits in the whole. */
+export function referencePart(projectId: string, refId: string, part: number): string {
+  const ref = findReference(projectId, refId);
+  if (ref.kind !== "text") {
+    throw new HttpError(400, `"${ref.name}" is a picture. Look at it with get_reference_image instead.`);
+  }
+  const text = referenceText(projectId, ref);
+  const parts = Math.max(1, Math.ceil(text.length / PART_CHARS));
+  if (!Number.isInteger(part) || part < 1 || part > parts) {
+    throw new HttpError(400, `"${ref.name}" has ${parts} part${parts === 1 ? "" : "s"}; ask for part 1 to ${parts}.`);
+  }
+  const from = (part - 1) * PART_CHARS;
+  const slice = text.slice(from, from + PART_CHARS);
+  return [
+    `${ref.name} [${ref.id}] · part ${part} of ${parts} · characters ${count(from + 1)}–${count(from + slice.length)} of ${count(text.length)}`,
+    "",
+    slice,
+    ...(part < parts ? ["", `(Continues in part ${part + 1}.)`] : []),
+  ].join("\n");
+}
+
+/**
+ * The largest picture get_reference_image hands over. Assistants refuse bigger images (Claude's limit is 5 MB once
+ * base64-encoded), so a bigger one is described by its caption instead.
+ */
+export const MAX_TOOL_IMAGE_BYTES = Math.floor(3.5 * 1024 * 1024);
+
+/** get_reference_image: the picture as base64 with its description, or only the description when it is too big. */
+export function referenceImage(projectId: string, refId: string): { name: string; mime: string; caption: string; data: string | null; markdown: string } {
+  const ref = findReference(projectId, refId);
+  if (ref.kind !== "image") {
+    throw new HttpError(400, `"${ref.name}" is a document, not a picture. Read it with get_reference_doc instead.`);
+  }
+  const description = ref.caption ? `The user's description: ${ref.caption}` : "The user has not described it.";
+  const tooBig = ref.size > MAX_TOOL_IMAGE_BYTES;
+  const markdown = [
+    `${ref.name} [${ref.id}], a reference picture for the look of the project.`,
+    description,
+    ...(tooBig ? [`It is ${(ref.size / 1024 / 1024).toFixed(1)} MB, too large to show here, so go by the description.`] : []),
+  ].join("\n");
+  return {
+    name: ref.name,
+    mime: ref.mime ?? "image/png",
+    caption: ref.caption,
+    data: tooBig ? null : fs.readFileSync(originalPath(projectId, ref)).toString("base64"),
+    markdown,
+  };
+}
+
+/** A summary made for the agents, kept with its reference, unless that reference was removed meanwhile. */
+export function saveSummary(projectId: string, refId: string, summary: string, source: string) {
+  mutateProject(projectId, source, (project) => {
+    const ref = project.references.find((r) => r.id === refId);
+    if (ref) ref.summary = summary;
+  });
 }
 
 /** Windows sees "PRD.docx" and "prd.docx" as one name, and so does the user. */

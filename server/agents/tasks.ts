@@ -3,6 +3,7 @@
 
 import type { Brief, Phase, Project, Task, Topology } from "../../shared/types.ts";
 import { chatJson, type JsonChatOptions } from "../llm.ts";
+import { referencesFor } from "../references/context.ts";
 import { asArray, isRecord, nowIso, pick, str, strList } from "../util.ts";
 import { briefToText } from "./idea.ts";
 import { topologyOutline } from "./topology.ts";
@@ -148,9 +149,12 @@ export function normalizePlan(raw: unknown, topology: Topology | null): { phases
 export async function generatePlan(project: Project, run: RunOpts): Promise<{ phases: Phase[]; tasks: Task[] }> {
   const brief = project.brief as Brief;
   const topology = project.topology as Topology;
-  const user = [`Project brief:\n${briefToText(brief)}`, `Feature topology:\n${topologyOutline(topology)}`].join("\n\n");
+  const refs = await referencesFor(project, "tasks", run);
+  const user = [`Project brief:\n${briefToText(brief)}`, `Feature topology:\n${topologyOutline(topology)}`, refs.text]
+    .filter(Boolean)
+    .join("\n\n");
   run.onStatus?.("Agent 3 memecah fitur menjadi task untuk agent coding…");
-  const raw = await chatJson({ agent: "tasks", system: TASKS_SYSTEM, user, temperature: 0.3, ...run });
+  const raw = await chatJson({ agent: "tasks", system: TASKS_SYSTEM, user, temperature: 0.3, ...run, ...refs.chat });
   const plan = normalizePlan(raw, topology);
   if (plan.tasks.length === 0) throw new Error("Agent 3 tidak menghasilkan task. Coba lagi.");
   return plan;

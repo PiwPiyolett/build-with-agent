@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { agentLabel } from "../shared/setupGuide.ts";
 import type { AgentKey, BrainWorker } from "../shared/types.ts";
+import { REFERENCE_TOOLS } from "../shared/referenceTools.ts";
 import { WEBSITE_TOOLS } from "../shared/websiteTools.ts";
 import { LlmError, type ChatOptions, type ChatResult } from "./llm.ts";
 import { HttpError } from "./util.ts";
@@ -38,6 +39,8 @@ interface Job {
   user: string;
   /** set for website jobs, which may use the website_* tools of this project */
   website?: { projectId: string };
+  /** set when INPUT lists reference documents, which may be read with the reference tools */
+  references?: { projectId: string };
   claimedBy: string | null;
   onClaim: (worker: string) => void;
   settle: (result: { text: string; by: string } | LlmError) => void;
@@ -92,14 +95,24 @@ export const pendingCount = () => pending.length;
  * BWA's website_* tools, which reach nothing but that project's website folder.
  */
 function toolRule(job: Job): string[] {
+  const readRefs = job.references
+    ? [
+        `- INPUT lists the user's reference documents. When you need more of one than INPUT gives, read it with ` +
+          `${REFERENCE_TOOLS.join(" or ")}, with project_id "${job.references.projectId}".`,
+      ]
+    : [];
   if (!job.website) {
     return [
       "- Produce exactly what SYSTEM asks for (usually one JSON object: no markdown fences, no commentary).",
-      "- Everything you need is below. Do not read or edit files, run commands, or call other tools for this job.",
+      ...readRefs,
+      job.references
+        ? "- Apart from those, do not read or edit files, run commands, or call other tools for this job."
+        : "- Everything you need is below. Do not read or edit files, run commands, or call other tools for this job.",
     ];
   }
   return [
     `- This is a website job: write the files with BWA's website_* tools (${WEBSITE_TOOLS.join(", ")}), with project_id "${job.website.projectId}".`,
+    ...readRefs,
     "- Use no other tools for this job: not your own file tools, not commands. When the site is done, submit a short summary as `output`.",
   ];
 }
@@ -238,6 +251,7 @@ export function chatViaBrain(opts: ChatOptions, timeoutSec: number): Promise<Cha
       system: opts.system,
       user: opts.user,
       website: opts.website,
+      references: opts.references,
       claimedBy: null,
       onClaim: (worker) => {
         opts.onStatus?.(`${agentLabel(worker)} sedang mengerjakan permintaanmu…`);

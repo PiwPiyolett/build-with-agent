@@ -10,6 +10,8 @@ import { topologyOutline } from "./topology.ts";
 export interface WebsiteJob {
   system: string;
   user: string;
+  /** true when INPUT lists reference documents or pictures, which the job may then read with their tools */
+  references?: boolean;
 }
 
 export { WEBSITE_TOOLS };
@@ -90,26 +92,35 @@ export interface BuildOptions {
   files: WebsiteFile[];
   /** true when a website is already there and the user asked to write it again from scratch */
   rebuild: boolean;
+  /** the "Reference documents" section (with the pictures), "" when the project has none */
+  references?: string;
 }
 
 /**
  * Bangun website: the whole site in one job, from the brief and, on the full path, the feature topology.
  * On the quick path (Ide straight to Website) there is no topology and the brief alone decides the sections.
  */
-export function buildJob(project: Project, { wishes, files, rebuild }: BuildOptions): WebsiteJob {
+export function buildJob(project: Project, { wishes, files, rebuild, references = "" }: BuildOptions): WebsiteJob {
   const user = [
     ...projectText(project),
     ...(project.topology
       ? [`Feature topology (turn it into the site's sections or pages; "must" features first):\n${topologyOutline(project.topology)}`]
       : []),
     `User's wishes for the website:\n${wishes.trim() || "None. Choose a style that fits the project."}`,
+    references,
     `Files in the website folder now:\n${filesText(files)}`,
     picturesText(files),
     rebuild
       ? "This is a rebuild: write the whole website again from scratch with website_write_file, and delete the files you no longer use with website_delete_file. Keep images and fonts the user added (kind image or font) and use them where they fit."
       : "Build the complete website now.",
-  ].join("\n\n");
-  return { system: rules(project.id, "You build the user's whole website in one job, writing every file yourself.", DESIGN_BUILD), user };
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    system: rules(project.id, "You build the user's whole website in one job, writing every file yourself.", DESIGN_BUILD),
+    user,
+    references: references !== "",
+  };
 }
 
 /** Where the element sits, so the AI can find it in the files without guessing. */
@@ -130,7 +141,7 @@ function elementText(el: WebsiteElement): string {
  * Revisi: one request ("Kirim sekarang") or the whole list ("Kirim semua") in one job. Each request may carry the
  * element the user clicked in the preview.
  */
-export function reviseJob(project: Project, revisions: WebsiteRevision[], files: WebsiteFile[]): WebsiteJob {
+export function reviseJob(project: Project, revisions: WebsiteRevision[], files: WebsiteFile[], references = ""): WebsiteJob {
   const requests = revisions
     .map((r, i) => [`${i + 1}. ${r.request.trim()}`, r.element ? elementText(r.element) : "   No element picked: it is about the whole site."].join("\n"))
     .join("\n\n");
@@ -139,8 +150,11 @@ export function reviseJob(project: Project, revisions: WebsiteRevision[], files:
     `Files in the website folder now:\n${filesText(files)}`,
     picturesText(files),
     `${revisions.length === 1 ? "The user's request" : `The user's ${revisions.length} requests, all in this one job`}:\n\n${requests}`,
+    references,
     "Read the files you need first, then make the changes.",
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return {
     system: rules(
       project.id,
@@ -148,5 +162,6 @@ export function reviseJob(project: Project, revisions: WebsiteRevision[], files:
       DESIGN_REVISE,
     ),
     user,
+    references: references !== "",
   };
 }

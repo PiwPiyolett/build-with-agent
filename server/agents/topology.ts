@@ -4,6 +4,7 @@
 
 import type { Brief, NodeKind, Priority, Project, TopoLink, TopoNode, Topology } from "../../shared/types.ts";
 import { chatJson, type JsonChatOptions } from "../llm.ts";
+import { referencesFor } from "../references/context.ts";
 import { asArray, clampInt, isRecord, pick, reserveId, slugify, str } from "../util.ts";
 import { briefToText } from "./idea.ts";
 
@@ -170,13 +171,15 @@ export function topologyOutline(t: Topology): string {
 
 export async function generate(project: Project, run: RunOpts): Promise<Topology> {
   const brief = project.brief as Brief;
+  const refs = await referencesFor(project, "topology", run);
   run.onStatus?.("Agent 2 memetakan modul, fitur, dan integrasi…");
   const raw = await chatJson({
     agent: "topology",
     system: GENERATE_SYSTEM,
-    user: `Project brief:\n${briefToText(brief)}`,
+    user: [`Project brief:\n${briefToText(brief)}`, refs.text].filter(Boolean).join("\n\n"),
     temperature: 0.5,
     ...run,
+    ...refs.chat,
   });
   const topology = normalizeTopology(raw, { fallbackName: brief.name, fallbackDescription: brief.oneLiner });
   if (topology.nodes.length < 3) throw new Error("Agent 2 menghasilkan topologi yang terlalu kecil. Coba lagi.");
@@ -191,16 +194,18 @@ export async function grow(
   const current = project.topology!;
   const target = targetId ? (current.nodes.find((n) => n.id === targetId) ?? null) : null;
   const brief = project.brief;
+  const refs = await referencesFor(project, "topology", run);
   const user = [
     brief ? `Project: ${brief.name}: ${brief.oneLiner}\nMVP scope: ${brief.mvpScope}` : `Project idea: ${project.prompt}`,
     `Current topology:\n${topologyOutline(current)}`,
     target ? `Target node: ${target.id} (${target.label}): ${target.description}` : "",
+    refs.text,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   run.onStatus?.(target ? `Agent 2 mengembangkan "${target.label}"…` : "Agent 2 mencari fitur yang belum ada…");
-  const raw = await chatJson({ agent: "topology", system: growSystem(target), user, temperature: 0.7, ...run });
+  const raw = await chatJson({ agent: "topology", system: growSystem(target), user, temperature: 0.7, ...run, ...refs.chat });
   const r = isRecord(raw) ? raw : {};
 
   const existingIds = new Set(current.nodes.map((n) => n.id));
