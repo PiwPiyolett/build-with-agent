@@ -4,17 +4,12 @@ import { unzipSync } from "fflate";
 import mammoth from "mammoth";
 import { parse } from "parse5";
 import { extractText, getDocumentProxy } from "unpdf";
+import { importType, MAX_REFERENCE_BYTES, tooLargeMessage, unsupportedMessage } from "../../shared/importFiles.ts";
 import { HttpError } from "../util.ts";
 
-export const MAX_REFERENCE_BYTES = 20 * 1024 * 1024;
+export { extensionOf, MAX_REFERENCE_BYTES } from "../../shared/importFiles.ts";
 
 export type ReadResult = { kind: "text"; text: string } | { kind: "image"; mime: string };
-
-const TEXT_TYPES = [".md", ".txt", ".pdf", ".docx", ".odt", ".rtf", ".html"];
-const IMAGE_TYPES = [".png", ".jpg", ".webp"];
-const ACCEPTED = `${TEXT_TYPES.join(" ")} (teks) atau ${IMAGE_TYPES.join(" ")} (gambar)`;
-/** Other spellings of the same kinds, so a camera's .jpeg or a saved page's .htm is not refused. */
-const ALIASES: Record<string, string> = { ".jpeg": ".jpg", ".htm": ".html", ".markdown": ".md" };
 
 const startsWith = (data: Uint8Array, signature: number[], at = 0) => signature.every((b, i) => data[at + i] === b);
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
@@ -28,12 +23,6 @@ const IMAGES: Record<string, { mime: string; is: (data: Uint8Array) => boolean }
 
 const mismatch = (name: string, kind: string) =>
   new HttpError(415, `Isi "${name}" bukan ${kind}, padahal namanya berakhiran itu. Mungkin berkasnya rusak atau namanya diganti.`);
-
-/** The lower-case extension with its dot, "" when there is none. */
-export function extensionOf(name: string): string {
-  const match = /\.[a-z0-9]+$/i.exec(name.trim());
-  return match ? match[0].toLowerCase() : "";
-}
 
 /** Text as UTF-8 without a byte-order mark, with Windows and old Mac line breaks made plain, trimmed. */
 function decodeText(data: Uint8Array): string {
@@ -310,15 +299,9 @@ const noText = (name: string) =>
   new HttpError(422, `"${name}" tidak berisi teks yang bisa dibaca. Periksa isinya, atau tempel teksnya langsung.`);
 
 export async function readDocument(name: string, data: Uint8Array): Promise<ReadResult> {
-  const raw = extensionOf(name);
-  const ext = ALIASES[raw] ?? raw;
-  if (![...TEXT_TYPES, ...IMAGE_TYPES].includes(ext)) {
-    throw new HttpError(415, `"${name}" bukan jenis berkas yang bisa diimpor. Yang diterima: ${ACCEPTED}.`);
-  }
-  if (data.length > MAX_REFERENCE_BYTES) {
-    const mb = (data.length / 1024 / 1024).toFixed(1).replace(".", ",");
-    throw new HttpError(413, `"${name}" berukuran ${mb} MB, lebih dari batas 20 MB per berkas.`);
-  }
+  const ext = importType(name);
+  if (!ext) throw new HttpError(415, unsupportedMessage(name));
+  if (data.length > MAX_REFERENCE_BYTES) throw new HttpError(413, tooLargeMessage(name, data.length));
   const image = IMAGES[ext];
   if (image) {
     if (!image.is(data)) throw mismatch(name, `gambar ${ext.slice(1).toUpperCase()}`);

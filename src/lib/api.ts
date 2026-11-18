@@ -6,6 +6,7 @@ import type {
   Project,
   ProjectSummary,
   PublicSettings,
+  ReferenceDoc,
   RouterStatus,
   Topology,
   WebsiteElement,
@@ -20,10 +21,13 @@ export const CLIENT_ID = `ui_${Math.random().toString(36).slice(2, 10)}`;
 export class ApiError extends Error {
   status: number;
   hint?: string;
-  constructor(message: string, status: number, hint?: string) {
+  /** the whole JSON answer, for fields some refusals carry (e.g. code "name-taken" with the reference that has it) */
+  data?: Record<string, unknown>;
+  constructor(message: string, status: number, hint?: string, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.hint = hint;
+    this.data = data;
   }
 }
 
@@ -45,7 +49,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     data = { error: text.slice(0, 200) };
   }
-  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data?.hint);
+  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data?.hint, data ?? undefined);
   return data as T;
 }
 
@@ -164,6 +168,14 @@ export const api = {
   /** A picture dropped on the Website screen, as base64: BWA's API only takes JSON. */
   uploadWebsiteAsset: (id: string, body: { name: string; data: string }) =>
     request<WebsiteView & { file: WebsiteFile }>("POST", `/projects/${id}/website/assets`, body),
+
+  // ---------- reference documents (imported PRDs, briefs and pictures) ----------
+  /** One file as base64. A taken name is refused (409, data.code "name-taken") unless conflict says what to do. */
+  addReference: (id: string, body: { name: string; data: string; conflict?: "replace" | "keep" }) =>
+    request<ReferenceDoc>("POST", `/projects/${id}/references`, body),
+  setReferenceCaption: (id: string, refId: string, caption: string) =>
+    request<ReferenceDoc>("PATCH", `/projects/${id}/references/${refId}`, { caption }),
+  removeReference: (id: string, refId: string) => request<{ ok: true }>("DELETE", `/projects/${id}/references/${refId}`),
 };
 
 /** Ekspor: the website as a zip, with the file name the server gives it ("Kafe Senja.zip"). */

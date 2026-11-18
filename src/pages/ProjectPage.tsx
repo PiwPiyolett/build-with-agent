@@ -1,8 +1,9 @@
-import { useMemo } from "react";
-import { ChevronLeft } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronLeft, Paperclip } from "lucide-react";
 import type { Project, Stage } from "../../shared/types";
 import { AgentRunOverlay, useAgentRun } from "../components/AgentRun";
 import { Glow } from "../components/Glow";
+import { ReferencesPanel } from "../components/ReferencesPanel";
 import { Capsule, TopBar, type CapsuleItem } from "../components/TopBar";
 import { projectHref } from "../lib/router";
 import { useProject } from "../lib/useProject";
@@ -15,6 +16,7 @@ import { WebsiteStage } from "./WebsiteStage";
 export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) {
   const { project, setProject, error, remote } = useProject(id);
   const runner = useAgentRun();
+  const [refsOpen, setRefsOpen] = useState(false);
 
   if (!project) {
     return (
@@ -48,7 +50,7 @@ export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) 
     <div className="flex flex-1 flex-col pt-[78px]">
       {/* Topology, Tasks and Website stay still: people read and arrange many boxes, or watch their site, there. */}
       {(shown === "idea" || shown === "prd") && <Glow soft />}
-      <ProjectBar project={project} stage={shown} available={available} />
+      <ProjectBar project={project} stage={shown} available={available} onOpenReferences={() => setRefsOpen(true)} />
       <div className="page-fade flex flex-1 flex-col">
         {shown === "idea" && <IdeaStage project={project} setProject={setProject} runner={runner} />}
         {shown === "topology" && <TopologyStage project={project} setProject={setProject} runner={runner} remote={remote} />}
@@ -57,6 +59,7 @@ export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) 
         {shown === "website" && <WebsiteStage project={project} setProject={setProject} runner={runner} />}
       </div>
       <AgentRunOverlay runner={runner} />
+      {refsOpen && <ReferencesPanel project={project} setProject={setProject} onClose={() => setRefsOpen(false)} />}
     </div>
   );
 }
@@ -68,7 +71,17 @@ const or = (
 );
 
 /** Inside a project the floating bar shows its way back, its name, and its steps instead of the three main pages. */
-function ProjectBar({ project, stage, available }: { project: Project; stage: Stage; available: Record<Stage, boolean> }) {
+function ProjectBar({
+  project,
+  stage,
+  available,
+  onOpenReferences,
+}: {
+  project: Project;
+  stage: Stage;
+  available: Record<Stage, boolean>;
+  onOpenReferences: () => void;
+}) {
   const name = project.brief?.name || project.idea?.title || project.name;
   const step = (n: number, label: string) => (
     <>
@@ -90,10 +103,25 @@ function ProjectBar({ project, stage, available }: { project: Project; stage: St
   return (
     <TopBar
       left={
-        <a href="#/riwayat" className="topbar-pill glass max-w-full gap-1 pl-2.5 pr-[18px]" aria-label={`Kembali ke Riwayat. Proyek ini: ${name}`} title={name}>
-          <ChevronLeft size={18} className="shrink-0" />
-          <span className="truncate text-[14px] font-semibold tracking-[-0.005em]">{name}</span>
-        </a>
+        // max-w-full keeps the pair inside its grid column: the long name truncates instead of sliding under the steps.
+        <div className="flex min-w-0 max-w-full items-center gap-1.5">
+          <a href="#/riwayat" className="topbar-pill glass min-w-0 max-w-full gap-1 pl-2.5 pr-[18px]" aria-label={`Kembali ke Riwayat. Proyek ini: ${name}`} title={name}>
+            <ChevronLeft size={18} className="shrink-0" />
+            <span className="truncate text-[14px] font-semibold tracking-[-0.005em]">{name}</span>
+          </a>
+          {/* Every agent reads the references, so they are reachable from every stage. */}
+          <button
+            type="button"
+            className="topbar-pill glass shrink-0 gap-1.5 px-3"
+            onClick={onOpenReferences}
+            aria-label={`Dokumen acuan: ${project.references.length}`}
+            title="Dokumen acuan"
+          >
+            <Paperclip size={16} />
+            <span className="hidden text-[13.5px] font-semibold min-[1100px]:inline">Acuan</span>
+            {project.references.length > 0 && <span className="text-[13px] font-semibold">{project.references.length}</span>}
+          </button>
+        </div>
       }
       center={<Capsule items={items} active={stage} label="Tahap proyek" current="step" compact />}
     />

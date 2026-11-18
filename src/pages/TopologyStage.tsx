@@ -95,6 +95,23 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [allDeps, setAllDeps] = useState(() => topoDirection(project.topology) !== "LR");
 
+  // Imported with "Langsung pilih jalur": the brief and the map came from the documents, so offer the choice of path
+  // straight away. Once per browser session, and only while no path has been taken, so editing the map in peace
+  // afterwards is not interrupted.
+  useEffect(() => {
+    const noPathYet = project.tasks.length === 0 && !project.prd && !project.website;
+    if (project.assessment?.chosen !== "path" || !noPathYet) return;
+    const key = `bwa:path-offered:${project.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* storage blocked: offer it anyway */
+    }
+    setChoiceOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const projectRef = useRef(project);
   projectRef.current = project;
   const latest = useRef(topo);

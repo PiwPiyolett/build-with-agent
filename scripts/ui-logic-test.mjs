@@ -5,6 +5,7 @@ import { nextGlowSpot } from "../src/lib/glow.ts";
 import { projectProgress } from "../src/lib/projectProgress.ts";
 import { parseHash } from "../src/lib/router.ts";
 import { readPickerMessage } from "../src/lib/websitePreview.ts";
+import { ACCEPT_ATTRIBUTE, checkImportFile, ideaStep, pasteAsAttachment, projectPromptFor } from "../src/lib/imports.ts";
 
 let failures = 0;
 const check = (ok, label) => {
@@ -130,6 +131,44 @@ check(near(spot.x, 99.6), "jarak dihitung dalam piksel: geser 150px menurun masi
 
 spot = nextGlowSpot([{ x: 50, y: 50 }], { width: 1000, height: 1000 }, sequence(0.5, 0.5));
 check(near(spot.x, 50), "tidak ada titik yang cukup jauh: tetap bergerak, tidak macet");
+
+// ---------- importing PRDs and briefs: what the Idea screen does by itself ----------
+
+const doc = { id: "r_1", name: "PRD.docx", kind: "text" };
+const pic = { id: "r_2", name: "gaya.png", kind: "image" };
+const assessment = (chosen) => ({ checklist: [], start: "topology", reason: "", at: "2026-11-18T00:00:00.000Z", chosen });
+const projectWith = (fields) => ({ idea: null, brief: null, references: [], assessment: null, ...fields });
+
+check(ideaStep(projectWith({})) === "explore", "Ide tanpa acuan: mengembangkan idenya seperti biasa");
+check(ideaStep(projectWith({ references: [doc, pic] })) === "assess", "Ide dengan dokumen yang belum dinilai: menilai dokumennya dulu, bukan menjelajah");
+check(ideaStep(projectWith({ references: [pic] })) === "explore", "Ide dengan gambar saja: tidak ada yang bisa dinilai, jadi menjelajah seperti biasa");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment(null) })) === "choose", "dokumen sudah dinilai, titik mulai belum dipilih: menampilkan dialog daftar periksa");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment("idea") })) === "explore", "titik mulai Ide dipilih: menjelajah dengan dokumen sebagai acuan");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment("topology"), brief: { name: "Kue" } })) === "brief", "brief dari dokumen sudah ada, ide belum: menampilkan brief dan langkah Petakan fitur");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment(null), idea: { title: "x" } })) === "ideas", "ide sudah dijelajah: pilihan biasa, penilaian tidak mengganggu");
+check(ideaStep(projectWith({ idea: { title: "x" }, brief: { name: "Kue" } })) === "ideas", "proyek biasa dengan ide dan brief: pilihan biasa");
+
+// ---------- importing: which files can be sent, what a paste becomes, the project's name ----------
+
+const MB = 1024 * 1024;
+check(checkImportFile({ name: "PRD Toko Kue.docx", size: 300_000 }) === null, "berkas .docx kecil boleh dikirim");
+check(checkImportFile({ name: "FOTO.JPEG", size: 2 * MB }) === null, "berkas .JPEG (huruf besar, nama lain .jpg) boleh dikirim");
+const exeError = checkImportFile({ name: "setup.exe", size: 1000 });
+check(!!exeError && exeError.includes("setup.exe") && exeError.includes(".docx"), "berkas .exe ditolak sebelum dikirim, dengan daftar jenis yang diterima");
+const bigError = checkImportFile({ name: "laporan.pdf", size: 20 * MB + 1 });
+check(!!bigError && bigError.includes("laporan.pdf") && bigError.includes("20 MB"), "berkas lebih dari 20 MB ditolak sebelum dikirim");
+check(checkImportFile({ name: "pas.pdf", size: 20 * MB }) === null, "berkas tepat 20 MB masih boleh");
+check(ACCEPT_ATTRIBUTE.includes(".docx") && ACCEPT_ATTRIBUTE.includes(".png") && !ACCEPT_ATTRIBUTE.includes(".exe"), "jendela pilih berkas hanya menawarkan jenis yang diterima");
+
+check(pasteAsAttachment("Aplikasi kas kelas", []) === null, "tempelan pendek tetap menjadi teks ide");
+check(pasteAsAttachment("a".repeat(1000), []) === null, "tempelan tepat 1.000 huruf tetap menjadi teks ide");
+const pasted = pasteAsAttachment(`Brief: ${"b".repeat(1000)}`, []);
+check(pasted?.name === "Teks tempelan.txt" && pasted.text.startsWith("Brief: "), "tempelan lebih dari 1.000 huruf menjadi lampiran Teks tempelan.txt");
+check(pasteAsAttachment("c".repeat(1500), ["Teks tempelan.txt"])?.name === "Teks tempelan (2).txt", "tempelan panjang kedua mendapat nama yang belum dipakai");
+
+check(projectPromptFor("  aplikasi kas kelas  ", [{ name: "PRD.docx" }]) === "aplikasi kas kelas", "nama proyek dari ide yang diketik, kalau ada");
+check(projectPromptFor("", [{ name: "PRD Toko Kue.docx" }, { name: "gaya.png" }]) === "PRD Toko Kue", "tanpa ide yang diketik: nama proyek dari berkas pertama, tanpa ekstensi");
+check(projectPromptFor(" ", []) === "", "tanpa ide dan tanpa berkas: kosong, jadi tombol mulai tetap mati");
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);

@@ -7,9 +7,9 @@ import { DATA_DIR, getProject, mutateProject, pushActivity } from "../store.ts";
 import { HttpError, newId, nowIso } from "../util.ts";
 import { extensionOf, readDocument } from "./extract.ts";
 import { PART_CHARS } from "./prompt.ts";
+import { MAX_REFERENCES } from "../../shared/importFiles.ts";
 
-/** Per project, so the data folder cannot swell by accident and the agents' instructions stay sensible. */
-export const MAX_REFERENCES = 20;
+export { MAX_REFERENCES };
 
 const folderOf = (projectId: string) => path.join(DATA_DIR, "references", projectId);
 const originalPath = (projectId: string, ref: ReferenceDoc) => path.join(folderOf(projectId), `${ref.id}${extensionOf(ref.name)}`);

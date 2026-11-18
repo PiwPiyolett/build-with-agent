@@ -22,7 +22,7 @@ import type { AgentRunner, RunStep } from "../components/AgentRun";
 import { ErrorNote, Led, Segmented, useConfirm, useToast } from "../components/ui";
 import { WishesDialog, WishesField } from "../components/WebsiteWishes";
 import { api, exportWebsite } from "../lib/api";
-import { cx, downloadBlob, nf, timeAgo } from "../lib/format";
+import { cx, downloadBlob, nf, timeAgo, toBase64 } from "../lib/format";
 import { PREVIEW_WIDTH, readPickerMessage, type PickedElement, type PickerMessage, type PreviewSize } from "../lib/websitePreview";
 
 interface Props {
@@ -68,16 +68,6 @@ const summaryOf = (result: unknown) => (result as Project).website?.lastJob?.sum
 
 /** The same limit the server keeps, checked first so a 20 MB photo is refused before it is sent. */
 const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
-
-/** A file's bytes as base64, for the JSON-only API. */
-function toBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error(`${file.name} tidak bisa dibaca.`));
-    reader.readAsDataURL(file);
-  });
-}
 
 export function WebsiteStage({ project, setProject, runner }: Props) {
   const toast = useToast();
