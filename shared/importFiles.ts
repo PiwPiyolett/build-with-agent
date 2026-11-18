@@ -28,5 +28,8 @@ export function importType(name: string): string | null {
 export const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1).replace(".", ",");
 
 export const unsupportedMessage = (name: string) => `"${name}" bukan jenis berkas yang bisa diimpor. Yang diterima: ${ACCEPTED_TYPES_TEXT}.`;
+/** Rounded up, so a file just over the limit never reads "20,0 MB, lebih dari batas 20 MB". */
+const megabytesUp = (bytes: number) => (Math.ceil((bytes / 1024 / 1024) * 10) / 10).toFixed(1).replace(".", ",");
+
 export const tooLargeMessage = (name: string, size: number) =>
-  `"${name}" berukuran ${megabytes(size)} MB, lebih dari batas 20 MB per berkas.`;
+  `"${name}" berukuran ${megabytesUp(size)} MB, lebih dari batas 20 MB per berkas.`;

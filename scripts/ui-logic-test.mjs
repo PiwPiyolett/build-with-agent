@@ -158,6 +158,7 @@ check(!!exeError && exeError.includes("setup.exe") && exeError.includes(".docx")
 const bigError = checkImportFile({ name: "laporan.pdf", size: 20 * MB + 1 });
 check(!!bigError && bigError.includes("laporan.pdf") && bigError.includes("20 MB"), "berkas lebih dari 20 MB ditolak sebelum dikirim");
 check(checkImportFile({ name: "pas.pdf", size: 20 * MB }) === null, "berkas tepat 20 MB masih boleh");
+check(checkImportFile({ name: "lewat.pdf", size: 20 * MB + 10 })?.includes("20,1 MB"), "berkas sedikit di atas 20 MB disebut 20,1 MB, bukan 20,0 MB");
 check(ACCEPT_ATTRIBUTE.includes(".docx") && ACCEPT_ATTRIBUTE.includes(".png") && !ACCEPT_ATTRIBUTE.includes(".exe"), "jendela pilih berkas hanya menawarkan jenis yang diterima");
 
 check(pasteAsAttachment("Aplikasi kas kelas", []) === null, "tempelan pendek tetap menjadi teks ide");
