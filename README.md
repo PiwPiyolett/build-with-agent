@@ -109,6 +109,7 @@ From the topology, click **Lanjut: pilih jalur** (Next: choose a path), then **T
 Choose **Jadikan website** (Make a website) after the topology, or **Langsung bangun website** (Build the website now) on the Idea stage to skip the topology. BWA makes a folder for the site in `Documents\BWA\<project name>` (you can change the location in Settings → Lanjutan), and your assistant writes the whole site in one job through BWA's `website_*` MCP tools, which reach nothing outside that folder.
 
 - **Build**: add optional wishes (colours, style, sections). The site is plain HTML, CSS and JavaScript, responsive, in Indonesian unless you ask otherwise, and loads nothing from the internet, so it works offline and from a zip.
+- **Design**: before writing code, the assistant looks up design references that BWA keeps (styles, palettes, font pairings, page patterns and UX rules from the ui-ux-pro-max data) and plans colours and type for the subject. A font it picks is downloaded from [Fontsource](https://fontsource.org) into the site's `fonts/` folder with its license (OFL, Apache or UFL only), so the site still works offline; with no internet it uses system fonts instead.
 - **Preview**: the site runs inside BWA at its own address (`http://p-<id>.localhost:<port>/`), at phone, tablet or desktop width, and reloads by itself when a file changes.
 - **Revise**: in Revisi mode, click a part of the page and describe the change. Send it now, or add it to a list and send the list in one job. Double-click a plain text to edit it in place, without the AI.
 - **History**: BWA copies the site before every change (one copy per AI job), keeps the last 20, and lets you undo or restore any of them.
@@ -156,6 +157,8 @@ node scripts/connect-smoke-test.mjs   # one-click connect (needs Claude Code ins
 node --import tsx scripts/setup-guide-test.mjs   # the step logic of the connect guide
 node --import tsx scripts/ui-logic-test.mjs      # page addresses, progress on Riwayat, where the red glow drifts
 node --import tsx scripts/desktop-shell-test.mjs # the app menu and close dialog on each operating system
+node --import tsx scripts/website-test.mjs        # the Website path: safe files, versions, preview, photos, credits, export
+node --import tsx scripts/website-design-test.mjs # design references, offline fonts, one list of website tools
 node scripts/launch-test.mjs          # start the packaged desktop app from release/ and check it
 ```
 
@@ -177,8 +180,10 @@ server/agents/         prompts and normalisation for Agent 1 (idea), 2 (topology
 server/llm.ts          the brain's entry point: chat() → server/brainQueue.ts (MCP) or 9router (optional)
 server/brainQueue.ts   job queue for the MCP brain (long-poll, timeouts, standby status, handover)
 server/connect.ts      one-click connect for Claude Code and Codex
-server/website/        the Website path: safe file access, folders, versions, preview server, photos, credits, export
+server/website/        the Website path: safe file access, folders, versions, preview server, photos, credits, export, design references, fonts
 server/agents/website.ts  instructions for the assistant's website jobs (build, revise)
+shared/websiteTools.ts the one list of website_* tools a website job may use
+third_party/           work by others that BWA ships: the ui-ux-pro-max design data, the frontend-design license
 bridge/                MCP server (stdio) and CLI for coding agents
 plugins/bwa/           Claude Code plugin (/bwa:start); also installed as /bwa by the Connect button, and codex/ as $bwa
 .claude-plugin/        plugin marketplace for this repository
@@ -208,3 +213,5 @@ scripts/               desktop build, icons, tests
 [MIT](LICENSE) © Ariqo Banyusila Abrar
 
 The MIT license covers the code. The Telkom Schools logo and the picture of the school in `editions/telkom/brand/` belong to their owners and are not covered by it. The general edition's logo and picture in `editions/umum/brand/` were made for BWA and are covered by it.
+
+`third_party/` holds work by others under its own license: the design data of ui-ux-pro-max by Next Level Builder (MIT, `third_party/ui-ux-pro-max/LICENSE`), and the license of the frontend-design skill from [anthropics/skills](https://github.com/anthropics/skills) (Apache License 2.0, `third_party/frontend-design/LICENSE.txt`), whose design rules `server/agents/website.ts` adapts. A font BWA downloads into a website keeps its own license, saved beside it in `fonts/`.

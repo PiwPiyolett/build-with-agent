@@ -107,6 +107,7 @@ Dari topologi, klik **Lanjut: pilih jalur** lalu **Tulis PRD**. Agent 3 menulis 
 Pilih **Jadikan website** setelah topologi, atau **Langsung bangun website** di tahap Ide untuk melewati topologi. BWA membuat folder untuk websitenya di `Documents\BWA\<nama proyek>` (lokasinya bisa diganti di Pengaturan → Lanjutan), lalu asistenmu menulis seluruh websitenya dalam satu kali kerja lewat alat MCP `website_*` milik BWA, yang tidak bisa menjangkau apa pun di luar folder itu.
 
 - **Bangun**: tambahkan keinginan kalau ada (warna, gaya, bagian). Websitenya HTML, CSS, dan JavaScript biasa, responsif, berbahasa Indonesia kecuali kamu minta lain, dan tidak memuat apa pun dari internet, jadi tetap jalan tanpa internet dan dari zip.
+- **Desain**: sebelum menulis kode, asisten membaca referensi desain yang disimpan BWA (gaya, palet warna, pasangan huruf, pola halaman, dan aturan UX dari data ui-ux-pro-max), lalu merencanakan warna dan huruf yang cocok dengan topiknya. Huruf yang dipilih diunduh dari [Fontsource](https://fontsource.org) ke folder `fonts/` website bersama lisensinya (hanya OFL, Apache, atau UFL), jadi website tetap jalan tanpa internet. Kalau tidak ada internet, asisten memakai huruf bawaan sistem.
 - **Pratinjau**: website berjalan di dalam BWA dengan alamatnya sendiri (`http://p-<id>.localhost:<port>/`), dalam lebar HP, tablet, atau desktop, dan memuat ulang sendiri saat ada berkas yang berubah.
 - **Revisi**: di mode Revisi, klik bagian halaman lalu tulis perubahannya. Kirim sekarang, atau tambahkan ke daftar dan kirim seluruh daftar dalam satu kali kerja. Klik dua kali pada teks biasa untuk mengeditnya langsung, tanpa AI.
 - **Riwayat**: BWA menyalin website sebelum setiap perubahan (satu salinan per pekerjaan AI), menyimpan 20 terakhir, dan bisa membatalkan atau memulihkan salinan mana pun.
@@ -154,6 +155,8 @@ node scripts/connect-smoke-test.mjs   # sambungkan satu klik (butuh Claude Code 
 node --import tsx scripts/setup-guide-test.mjs   # logika langkah panduan Hubungkan asisten AI
 node --import tsx scripts/ui-logic-test.mjs      # alamat halaman, progres di Riwayat, arah gerak pendaran merah
 node --import tsx scripts/desktop-shell-test.mjs # menu aplikasi dan pesan saat menutup jendela di tiap sistem operasi
+node --import tsx scripts/website-test.mjs        # jalur Website: berkas yang aman, versi, pratinjau, foto, kredit, ekspor
+node --import tsx scripts/website-design-test.mjs # referensi desain, huruf tanpa internet, satu daftar alat website
 node scripts/launch-test.mjs          # menyalakan aplikasi desktop hasil build dari release/ lalu memeriksanya
 ```
 
@@ -175,8 +178,10 @@ server/agents/         prompt dan normalisasi Agent 1 (ide), 2 (topologi), 3 (ta
 server/llm.ts          titik masuk otak: chat() → server/brainQueue.ts (MCP) atau 9router (opsional)
 server/brainQueue.ts   antrean job untuk otak MCP (long-poll, timeout, status standby, serah-terima)
 server/connect.ts      sambungkan satu klik untuk Claude Code dan Codex
-server/website/        jalur Website: akses berkas yang aman, folder, versi, server pratinjau, foto, kredit, ekspor
+server/website/        jalur Website: akses berkas yang aman, folder, versi, server pratinjau, foto, kredit, ekspor, referensi desain, huruf
 server/agents/website.ts  instruksi untuk pekerjaan website asisten (bangun, revisi)
+shared/websiteTools.ts satu daftar alat website_* yang boleh dipakai pekerjaan website
+third_party/           karya pihak lain yang ikut BWA: data desain ui-ux-pro-max, lisensi frontend-design
 bridge/                MCP server (stdio) dan CLI untuk agent coding
 plugins/bwa/           plugin Claude Code (/bwa:start); juga dipasang sebagai /bwa oleh tombol Hubungkan, dan codex/ sebagai $bwa
 .claude-plugin/        marketplace plugin untuk repository ini
@@ -206,3 +211,5 @@ scripts/               build desktop, ikon, tes
 [MIT](LICENSE) © Ariqo Banyusila Abrar
 
 Lisensi MIT berlaku untuk kode. Logo Telkom Schools dan gambar sekolah di `editions/telkom/brand/` milik pemiliknya masing-masing dan tidak termasuk dalam lisensi ini. Logo dan gambar edisi umum di `editions/umum/brand/` dibuat untuk BWA dan termasuk dalam lisensi ini.
+
+`third_party/` berisi karya pihak lain dengan lisensinya sendiri: data desain ui-ux-pro-max buatan Next Level Builder (MIT, `third_party/ui-ux-pro-max/LICENSE`), dan lisensi skill frontend-design dari [anthropics/skills](https://github.com/anthropics/skills) (Apache License 2.0, `third_party/frontend-design/LICENSE.txt`), yang aturan desainnya diadaptasi di `server/agents/website.ts`. Huruf yang diunduh BWA ke sebuah website tetap memakai lisensinya sendiri, yang disimpan di sebelahnya di `fonts/`.

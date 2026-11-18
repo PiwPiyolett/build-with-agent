@@ -510,6 +510,42 @@ try {
   await new Promise((r) => fakeOpenverse.listen(0, "127.0.0.1", r));
   const openverseUrl = `http://127.0.0.1:${fakeOpenverse.address().port}`;
 
+  // A stand-in for Fontsource, its font files and the google/fonts license texts.
+  const woff2 = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(2000)]);
+  const fakeFonts = http.createServer((req, res) => {
+    const asked = new URL(req.url ?? "/", "http://fonts");
+    const here = `http://127.0.0.1:${fakeFonts.address().port}`;
+    if (asked.pathname === "/v1/fonts/nunito-sans") {
+      const files = (w) => ({ normal: { latin: { url: { woff2: `${here}/files/latin-${w}.woff2` } }, "latin-ext": { url: { woff2: `${here}/files/latin-ext-${w}.woff2` } } } });
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          id: "nunito-sans",
+          family: "Nunito Sans",
+          category: "sans-serif",
+          license: "OFL-1.1",
+          weights: [400, 700],
+          styles: ["normal"],
+          subsets: ["latin", "latin-ext"],
+          unicodeRange: { latin: "U+0000-00FF", "latin-ext": "U+0100-02BA" },
+          variants: { 400: files(400), 700: files(700) },
+        }),
+      );
+    }
+    if (asked.pathname.startsWith("/files/")) {
+      res.writeHead(200, { "content-type": "font/woff2" });
+      return res.end(woff2);
+    }
+    if (asked.pathname === "/ofl/nunitosans/OFL.txt") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      return res.end("Copyright 2016 The Nunito Sans Project Authors\nSIL Open Font License, Version 1.1");
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => fakeFonts.listen(0, "127.0.0.1", r));
+  const fontsUrl = `http://127.0.0.1:${fakeFonts.address().port}`;
+
   await withServer(async ({ api, tool, runAgent, client, docs, data, url }) => {
     // What the assistant reads before any job: brain jobs stay tool-free, except website jobs and their website_* tools.
     const instructions = client.getInstructions() ?? "";
@@ -795,6 +831,28 @@ try {
       "foto yang dihapus: kreditnya ikut hilang dari proyek dan halaman",
     );
 
+    // ---------- the design skill: references and fonts through the bridge ----------
+
+    const toolNames = (await client.listTools()).tools.map((t) => t.name);
+    check(toolNames.includes("website_design_guide") && toolNames.includes("website_use_font"), "alat desain terdaftar di jembatan MCP");
+    const guide = await tool("website_design_guide", { project_id: k, topic: "rekomendasi", query: "coffee cafe" });
+    check(!guide.isError && /Bakery\/Cafe/.test(guide.text) && /#[0-9A-F]{6}/i.test(guide.text), "website_design_guide memberi referensi gaya dan palet");
+    const font = await tool("website_use_font", { project_id: k, family: "Nunito Sans", weights: [400, 700] });
+    const fontsDir = path.join(cafeSite.folder, "fonts");
+    check(!font.isError && /fonts\/nunito-sans\.css/.test(font.text) && /font-family: "Nunito Sans"/.test(font.text), "website_use_font memberi cara menautkan hurufnya");
+    check(
+      fs.existsSync(path.join(fontsDir, "nunito-sans.css")) &&
+        fs.existsSync(path.join(fontsDir, "nunito-sans-latin-400-normal.woff2")) &&
+        fs.readFileSync(path.join(fontsDir, "nunito-sans-LISENSI.txt"), "utf8").includes("Nunito Sans Project Authors"),
+      "berkas huruf, CSS-nya, dan lisensinya tersimpan di fonts/",
+    );
+    const missingFont = await tool("website_use_font", { project_id: k, family: "Huruf Khayalan" });
+    check(missingFont.isError && /huruf sistem/i.test(missingFont.text), "huruf yang tidak ada ditolak, dengan arahan memakai huruf sistem");
+    const cafePreview = (await api("GET", `/projects/${k}/website`)).previewUrl;
+    const fontCss = await preview(cafePreview, "/fonts/nunito-sans.css");
+    const fontFile = await preview(cafePreview, "/fonts/nunito-sans-latin-400-normal.woff2");
+    check(fontCss.status === 200 && /text\/css/.test(fontCss.headers["content-type"] ?? "") && fontFile.status === 200, "pratinjau menyajikan huruf yang dipasang");
+
     // ---------- Ekspor through the app, and the folder picker ----------
 
     const zipRes = await fetch(`${url}/api/projects/${k}/website/export.zip`);
@@ -803,6 +861,7 @@ try {
     check(decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1] ?? "") === "Kafe Senja.zip", "nama zip mengikuti nama folder website");
     const exported = Object.keys(unzipSync(new Uint8Array(await zipRes.arrayBuffer())));
     check(exported.includes("index.html") && exported.includes("CARA-MENGUNGGAH.txt"), "zip dari aplikasi berisi website dan panduan unggah");
+    check(exported.includes("fonts/nunito-sans.css") && exported.includes("fonts/nunito-sans-LISENSI.txt"), "zip membawa huruf beserta lisensinya, jadi tetap jalan tanpa internet");
     const emptyExport = await fetch(`${url}/api/projects/${bare.id}/website/export.zip`);
     check(emptyExport.status === 409, "website yang belum dibangun belum bisa diekspor");
     check((await api("POST", "/system/pick-folder")).status === 403, "jendela pilih folder hanya ada di aplikasi desktop");
@@ -812,8 +871,9 @@ try {
     await api("DELETE", `/projects/${g}`);
     check(!fs.existsSync(path.join(data, "websites", g)), "menghapus proyek membuang salinan versinya dari folder data BWA");
     check(fs.existsSync(path.join(galleryFolder, "index.html")), "folder website di Documents tetap milik pengguna dan tidak dihapus");
-  }, { BWA_OPENVERSE_URL: openverseUrl });
+  }, { BWA_OPENVERSE_URL: openverseUrl, BWA_FONTSOURCE_URL: fontsUrl, BWA_FONT_LICENSE_URL: fontsUrl });
   fakeOpenverse.close();
+  fakeFonts.close();
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true });
 }

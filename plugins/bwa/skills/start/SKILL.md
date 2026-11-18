@@ -3,7 +3,7 @@ name: start
 description: Sambungkan sesi ini ke BWA. Tanpa argumen = jadi otak AI BWA sampai serah-terima; "task [project_id]" = lanjut mengerjakan task proyek yang sudah ada.
 disable-model-invocation: true
 argument-hint: "[task [project_id]]"
-allowed-tools: mcp__bwa__wait_for_brain_job, mcp__bwa__submit_brain_result, mcp__bwa__fail_brain_job, mcp__bwa__list_projects, mcp__bwa__get_project_context, mcp__bwa__get_prd, mcp__bwa__list_tasks, mcp__bwa__get_next_task, mcp__bwa__get_task, mcp__bwa__claim_task, mcp__bwa__add_task_note, mcp__bwa__complete_task, mcp__bwa__block_task, mcp__bwa__release_task, mcp__bwa__create_task, mcp__bwa__website_list_files, mcp__bwa__website_read_file, mcp__bwa__website_write_file, mcp__bwa__website_delete_file, mcp__bwa__website_search_photos, mcp__bwa__website_use_photo
+allowed-tools: mcp__bwa__wait_for_brain_job, mcp__bwa__submit_brain_result, mcp__bwa__fail_brain_job, mcp__bwa__list_projects, mcp__bwa__get_project_context, mcp__bwa__get_prd, mcp__bwa__list_tasks, mcp__bwa__get_next_task, mcp__bwa__get_task, mcp__bwa__claim_task, mcp__bwa__add_task_note, mcp__bwa__complete_task, mcp__bwa__block_task, mcp__bwa__release_task, mcp__bwa__create_task, mcp__bwa__website_list_files, mcp__bwa__website_read_file, mcp__bwa__website_write_file, mcp__bwa__website_delete_file, mcp__bwa__website_search_photos, mcp__bwa__website_use_photo, mcp__bwa__website_design_guide, mcp__bwa__website_use_font
 ---
 
 # BWA: connect this session

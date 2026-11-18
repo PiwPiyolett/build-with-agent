@@ -17,7 +17,7 @@ import { call, resolveProjectId, withWarnings } from "./client.mjs";
 const INSTRUCTIONS = `BWA is the planning app for the software project you are working on. It holds the brief, the feature topology and an ordered task backlog.
 Workflow: call get_project_context once, then get_next_task (claim=true), implement the task in the current repository until its acceptance criteria are met, verify it, then call complete_task with a summary and the changed files. Repeat until no task is left.
 Use block_task when you need a human decision, add_task_note for progress on long tasks, and create_task for necessary work that is not planned. Never mark a task done unless its acceptance criteria are met.
-Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with one exception: a website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo), still with no other tools, and its output is a short summary.
+Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with one exception: a website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), still with no other tools, and its output is a short summary.
 When wait_for_brain_job returns a "BWA handover", brain mode is over: stop polling and follow the handover, which makes you the project's coding agent.
 Changing models: BWA cannot choose your model; whatever model this session runs answers the jobs. You cannot switch it yourself either. If the user interrupts brain mode to change models (or asks how), tell them to switch with /model (or the app's model picker), then resume calling wait_for_brain_job when they say to continue. Jobs sent meanwhile wait in BWA's queue for about two minutes, so nothing is lost.`;
 
@@ -374,6 +374,51 @@ tool(
   },
 );
 
+tool(
+  "website_design_guide",
+  {
+    title: "Get design references for the website",
+    description:
+      "Design references from the ui-ux-pro-max data that BWA keeps: styles, colour palettes, font pairings, page patterns and UX rules. " +
+      'Topic "rekomendasi" gives one starting point for a kind of site; "gaya", "warna", "huruf", "halaman" and "ux" list the closest matches for one choice. ' +
+      `Use short English keywords, e.g. "coffee cafe". These are references to choose from: the brief and the user's wishes win. ${websiteNote}`,
+    inputSchema: {
+      ...project,
+      topic: z.enum(["rekomendasi", "gaya", "warna", "huruf", "halaman", "ux"]).describe('What to look up. Start with "rekomendasi".'),
+      query: z.string().describe('Short English keywords, e.g. "math tutoring school".'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, topic, query }) => {
+    const id = await resolveProjectId(project_id);
+    const params = new URLSearchParams({ topic, q: query });
+    return (await call("GET", `/projects/${id}/website/design?${params}`, undefined, agentName())).markdown;
+  },
+);
+
+tool(
+  "website_use_font",
+  {
+    title: "Install a font into the website",
+    description:
+      "Download a free-licensed Google Font (OFL, Apache or UFL) into the website's fonts/ folder with its license, and write fonts/<id>.css with its @font-face rules, " +
+      "so the site keeps working offline. Then link that CSS from every page and use the font-family it names. At most two families per site. " +
+      `When it says the font service cannot be reached, use system font stacks instead. ${websiteNote}`,
+    inputSchema: {
+      ...project,
+      family: z.string().describe('The font family as on Google Fonts, e.g. "Playfair Display".'),
+      weights: z.array(z.number().int().min(100).max(900)).max(4).optional().describe("The weights you use, e.g. [400, 700]. Default [400, 700]."),
+      italic: z.boolean().optional().describe("Also download italic. Default false."),
+    },
+  },
+  async ({ project_id, family, weights, italic }) => {
+    const id = await resolveProjectId(project_id);
+    const agent = agentName();
+    // Several small files from a school network can take longer than the usual 20 seconds.
+    return (await call("POST", `/projects/${id}/website/fonts`, { agent, family, weights: weights ?? [], italic: italic === true }, agent, 60_000)).markdown;
+  },
+);
+
 // ---------- brain mode: answer the prompts of BWA's Agent 1, 2 and 3 instead of 9router ----------
 
 const job = { job_id: z.string().describe('Brain job id from wait_for_brain_job, e.g. "b1a2b3c".') };
@@ -454,7 +499,7 @@ server.registerPrompt(
             "3. Kalau ada job, kerjakan persis sesuai bagian SYSTEM dengan data di bagian INPUT. Biasanya jawabannya satu objek JSON tanpa markdown fence dan tanpa komentar.\n" +
             "4. Kirim jawaban lengkap dengan submit_brain_result (job_id dan output), lalu kembali ke langkah 1.\n" +
             "Untuk job otak, jangan membaca atau mengubah file, menjalankan perintah, atau memakai tool lain. " +
-            "Satu-satunya pengecualian adalah pekerjaan website (bertanda Pembuat Website): tulis website proyek itu hanya lewat alat website_* BWA (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo), tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
+            "Satu-satunya pengecualian adalah pekerjaan website (bertanda Pembuat Website): tulis website proyek itu hanya lewat alat website_* BWA (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
             "Kalau sebuah job benar-benar tidak bisa dijawab, panggil fail_brain_job dengan alasannya.\n" +
             'Kalau wait_for_brain_job mengirim "BWA handover", mode otak selesai: berhenti memanggil wait_for_brain_job dan ikuti instruksi di pesan itu (kamu menjadi agent coding untuk proyek tersebut). ' +
             "Selain itu, berhenti hanya kalau saya minta.\n" +

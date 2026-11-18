@@ -882,6 +882,20 @@ app.post("/api/agent/projects/:id/website/photos/use", async (c) => {
   return c.json({ file, markdown: website.usedPhotoMarkdown(file) });
 });
 
+/** website_design_guide: design references from the ui-ux-pro-max data, searched by BWA. */
+app.get("/api/agent/projects/:id/website/design", (c) => {
+  const markdown = website.agentDesignGuide(c.req.param("id"), str(c.req.query("topic"), 40), str(c.req.query("q"), 200));
+  return c.json({ markdown });
+});
+
+/** website_use_font: a free-licensed font downloaded into fonts/, so the site still works offline. */
+app.post("/api/agent/projects/:id/website/fonts", async (c) => {
+  const body = await readBody(c);
+  const weights = (Array.isArray(body.weights) ? body.weights : []).map(Number).filter((w) => Number.isInteger(w) && w >= 100 && w <= 900);
+  const markdown = await website.agentUseFont(c.req.param("id"), agentName(body.agent), str(body.family, 80), weights, body.italic === true);
+  return c.json({ markdown });
+});
+
 // ---------- MCP brain: a standby agent answers the prompts of Agent 1, 2 and 3 ----------
 
 app.post("/api/agent/brain/wait", async (c) => {

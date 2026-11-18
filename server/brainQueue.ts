@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { agentLabel } from "../shared/setupGuide.ts";
 import type { AgentKey, BrainWorker } from "../shared/types.ts";
+import { WEBSITE_TOOLS } from "../shared/websiteTools.ts";
 import { LlmError, type ChatOptions, type ChatResult } from "./llm.ts";
 import { HttpError } from "./util.ts";
 
@@ -98,7 +99,7 @@ function toolRule(job: Job): string[] {
     ];
   }
   return [
-    `- This is a website job: write the files with BWA's website_* tools (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo), with project_id "${job.website.projectId}".`,
+    `- This is a website job: write the files with BWA's website_* tools (${WEBSITE_TOOLS.join(", ")}), with project_id "${job.website.projectId}".`,
     "- Use no other tools for this job: not your own file tools, not commands. When the site is done, submit a short summary as `output`.",
   ];
 }

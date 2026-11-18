@@ -27,6 +27,8 @@ import { editText } from "./markup.ts";
 import { previewUrl } from "./preview.ts";
 import { applyCredits } from "./credits.ts";
 import { exportZip } from "./export.ts";
+import { designGuide, loadDesignData } from "./design.ts";
+import { prepareFont } from "./fonts.ts";
 import { downloadPhoto, searchPhotos, type Photo } from "./photos.ts";
 import { listVersions, restoreVersion, snapshot, startsNewChange, undo } from "./versions.ts";
 
@@ -449,6 +451,52 @@ export function photosMarkdown(query: string, photos: Photo[]): string {
 export const usedPhotoMarkdown = (file: SiteFile) =>
   `✓ Foto disimpan di ${file.path} (${sizeLabel(file.size)}). Pakai dengan <img src="${file.path}" alt="…"> ` +
   `(dari halaman di subfolder: ../${file.path}). Kreditnya ditulis BWA sendiri di footer halaman yang memakainya.`;
+
+// ---------- design references and fonts (the website's design skill) ----------
+
+const TOPICS = new Set(["rekomendasi", "gaya", "warna", "huruf", "halaman", "ux"]);
+
+/** website_design_guide: references from the ui-ux-pro-max data BWA keeps. Read-only, so it never makes a version. */
+export function agentDesignGuide(id: string, topic: string, query: string): string {
+  requireWebsite(getProject(id));
+  if (!query.trim()) throw new HttpError(400, 'Tulis kata kunci bahasa Inggris yang pendek, misalnya "coffee cafe".');
+  activeJobs.get(id)?.report(`Membaca referensi desain: ${query}`);
+  return designGuide(loadDesignData(), TOPICS.has(topic) ? topic : topic || "rekomendasi", query);
+}
+
+/** Fallbacks after a downloaded font, by its kind, for the moment before it loads and for old browsers. */
+const FONT_FALLBACK: Record<string, string> = {
+  serif: 'Georgia, "Times New Roman", serif',
+  monospace: 'ui-monospace, "Cascadia Mono", Consolas, monospace',
+};
+const fallbackFor = (category: string) => FONT_FALLBACK[category] ?? 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+/**
+ * website_use_font: the font's .woff2 files, its @font-face file and its license, written into fonts/ as one change,
+ * so one Batalkan removes the whole font.
+ */
+export async function agentUseFont(id: string, agent: string, family: string, weights: number[], italic: boolean): Promise<string> {
+  const { folder } = requireWebsite(getProject(id));
+  activeJobs.get(id)?.report(`Memasang huruf ${family}`);
+  const font = await prepareFont(family, weights, italic);
+  const files = font.files.map((f) => ({ rel: `fonts/${f.name}`, bytes: f.bytes }));
+  // Every file is checked before the first one is written, so a refused font leaves nothing half installed.
+  for (const f of files) checkAsset(folder, f.rel, f.bytes);
+  checkWrite(folder, `fonts/${font.cssName}`, font.css);
+  checkWrite(folder, `fonts/${font.licenseName}`, font.license);
+  recordChange(id, agent, `agent:${agent}`, () => {
+    for (const f of files) writeAsset(folder, f.rel, f.bytes);
+    writeFile(folder, `fonts/${font.cssName}`, font.css);
+    writeFile(folder, `fonts/${font.licenseName}`, font.license);
+  });
+  const weightsText = [...new Set(font.files.map((f) => f.name.match(/-(\d{3})-/)?.[1]))].filter(Boolean).join(", ");
+  return [
+    `✓ Huruf ${font.info.family} terpasang (bobot ${weightsText}, lisensi ${font.info.license}, ${files.length} berkas di fonts/).`,
+    `Tautkan di <head> setiap halaman: <link rel="stylesheet" href="fonts/${font.cssName}"> (dari halaman di subfolder: ../fonts/${font.cssName}).`,
+    `Lalu pakai: font-family: "${font.info.family}", ${fallbackFor(font.info.category)};`,
+    `Lisensinya tersimpan di fonts/${font.licenseName}; biarkan berkas itu ikut bersama website.`,
+  ].join("\n");
+}
 
 /** Ekspor: the zip and its file name, which follows the website folder's name. Only once there is a front page. */
 export function exportWebsite(id: string): { name: string; bytes: Uint8Array } {
