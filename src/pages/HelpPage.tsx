@@ -12,6 +12,13 @@ const USE_STEPS = [
   { title: "Jadi task atau dokumen", note: "Asisten mengerjakan task dan mencentangnya, atau menulis dokumen PRD." },
 ];
 
+const IMPORT_STEPS = [
+  { title: "Seret dokumenmu", note: "Ke kotak ide di Halaman Utama, lampirkan lewat ikon klip, atau tempel teksnya." },
+  { title: "Lihat penilaiannya", note: "Agent 1 mengecek masalah, pengguna, fitur, layar, teknologi, dan batasan." },
+  { title: "Pilih titik mulai", note: "Dari Ide, dari Topologi, atau langsung pilih jalur." },
+  { title: "Tambah kapan saja", note: "Tombol klip di samping nama proyek menyimpan acuan untuk semua agen." },
+];
+
 const WEBSITE_STEPS = [
   { title: "Pilih jalur Website", note: "Dari Topologi, atau Langsung bangun website di tahap Ide." },
   { title: "Bangun dengan AI", note: "Tulis keinginan tambahan kalau ada. Asisten menulis seluruh websitenya." },
@@ -47,6 +54,18 @@ const QUESTIONS = [
   {
     q: "Foto di websiteku berasal dari mana?",
     a: "Gambar yang kamu seret ke bagian Gambar dipakai lebih dulu. Selebihnya asisten mengambil foto dari Openverse yang boleh dipakai, dan BWA menulis kreditnya sendiri di bagian bawah halaman.",
+  },
+  {
+    q: "Berkas apa saja yang bisa diimpor?",
+    a: "PDF, Word (.docx), OpenDocument (.odt), RTF, HTML, Markdown, dan teks biasa, ditambah gambar PNG, JPG, dan WebP sebagai contoh tampilan. Paling besar 20 MB per berkas dan 20 acuan per proyek. Gambar di dalam PDF atau Word tidak ikut dibaca.",
+  },
+  {
+    q: "Kenapa PDF-ku tidak terbaca?",
+    a: "Biasanya karena PDF itu hasil pindai: isinya gambar halaman, bukan teks, dan BWA belum bisa membaca tulisan di dalam gambar. Simpan ulang dokumennya sebagai PDF dari aplikasi aslinya (misalnya Word), atau tempel teksnya langsung ke kotak ide.",
+  },
+  {
+    q: "Dokumen acuanku dikirim ke mana?",
+    a: "Berkasnya tetap di laptop ini dan ikut terhapus bersama proyeknya. Yang dikirim ke Claude atau ChatGPT hanya teksnya, atau ringkasannya kalau dokumennya panjang, lewat akunmu sendiri.",
   },
   {
     q: "Kenapa aplikasi Claude terus meminta izin saat membangun website?",
@@ -106,6 +125,15 @@ export function HelpPage() {
           <div className="eyebrow mb-1.5">Cara pakai</div>
           <h2 className="display text-[20px] leading-tight tracking-[-0.02em] text-ink">Dari satu kalimat sampai jadi</h2>
           <StepRow steps={USE_STEPS} />
+        </section>
+
+        <section className="glass-card col-span-6 rounded-3xl p-[22px]">
+          <div className="eyebrow mb-1.5">Impor</div>
+          <h2 className="display text-[20px] leading-tight tracking-[-0.02em] text-ink">Mengimpor PRD atau brief</h2>
+          <p className="mt-1 text-[14.5px] text-steel">
+            Sudah punya dokumen? BWA menilai kelengkapannya, lalu kamu bisa melewati langkah yang sudah dijawab dokumenmu. Semua agen memakainya sebagai acuan.
+          </p>
+          <StepRow steps={IMPORT_STEPS} />
         </section>
 
         <section className="glass-card col-span-6 rounded-3xl p-[22px]">

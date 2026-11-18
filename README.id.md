@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-Dari satu kalimat ide ke task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
+Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
 
 **[Unduh versi terbaru](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** untuk Windows, macOS, atau Linux. BWA gratis dan berjalan di komputermu sendiri.
 
@@ -18,6 +18,8 @@ BWA menjalankan tiga agent AI. Otaknya adalah agent coding yang sudah kamu pakai
    - **Kerjakan dengan agent coding**: Agent 3 membagi fitur menjadi task berurutan. Claude Code, Codex, Cursor, dan agent lain mengambilnya lewat MCP, mengerjakannya di repository-mu, lalu mencentangnya di BWA secara langsung.
    - **Jadikan PRD (.md)**: Product Requirements Document lengkap untuk tim, klien, dosen, atau investor.
    - **Jadikan website**: asistenmu membangun website tampilan (HTML, CSS, JavaScript) di foldernya sendiri. Kamu melihatnya langsung di BWA, merevisinya dengan mengklik bagian yang mau diubah, lalu mengekspornya sebagai zip siap unggah. Jalur ini juga bisa dimulai langsung dari tahap Ide, tanpa topologi.
+
+Sudah punya PRD atau brief? Seret ke kotak ide: Agent 1 menilai kelengkapannya, mengusulkan titik mulai, dan semua agen memakainya sebagai acuan (lihat [Impor PRD atau brief](#impor-prd-atau-brief)).
 
 ## Pasang
 
@@ -87,7 +89,7 @@ Untuk melanjutkan proyek di sesi baru, ketik `/bwa task` (atau `/bwa task p_xxxx
 - Timeout di Pengaturan membatasi lama agent menjawab satu job setelah mengambilnya. Waktu menunggu di antrean tidak dihitung.
 - Satu sesi mengerjakan satu job dalam satu waktu. PRD terdiri dari dua job, jadi lebih cepat kalau ada dua sesi yang standby.
 - Kualitas dan kecepatan ditentukan model agent itu sendiri. Untuk ganti model di tengah jalan (misalnya Sonnet untuk ide, Opus untuk topologi dan task): tekan Esc, jalankan `/model`, lalu ketik `/bwa` atau "lanjut". Job yang masuk selama jeda menunggu di antrean sekitar dua menit.
-- Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima. Satu-satunya pengecualian adalah pekerjaan website, yang hanya menulis ke folder website proyek itu lewat alat `website_*` milik BWA.
+- Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima. Satu-satunya pengecualian adalah pekerjaan website, yang hanya menulis ke folder website proyek itu lewat alat `website_*` milik BWA. Pekerjaan yang membawa dokumen acuanmu juga boleh membacanya (hanya membaca) lewat `get_reference_doc` dan `get_reference_image`.
 
 </details>
 
@@ -115,6 +117,18 @@ Pilih **Jadikan website** setelah topologi, atau **Langsung bangun website** di 
 - **Ekspor**: unduh zip berisi website di akar zip dan `CARA-MENGUNGGAH.txt`, panduan untuk Netlify Drop, GitHub Pages, dan hosting cPanel.
 
 Di aplikasi Claude, izinkan alat BWA secara permanen saat diminta. Kalau tidak, membangun website akan meminta izin sekali untuk setiap berkas. Perintah `/bwa` di Claude Code sudah mengizinkannya.
+
+## Impor PRD atau brief
+
+Sudah punya dokumen? Seret ke kotak ide di Halaman Utama, lampirkan lewat ikon klip, atau tempel isinya (tempelan lebih dari 1.000 huruf otomatis menjadi lampiran, jadi tidak ada yang terpotong). Lalu klik **Impor dan nilai**.
+
+- **Berkas**: PDF, Word (.docx), OpenDocument (.odt), RTF, HTML, Markdown, dan teks biasa, ditambah gambar PNG, JPG, dan WebP sebagai contoh tampilan yang kamu mau. Paling besar 20 MB per berkas dan 20 acuan per proyek. Gambar di dalam PDF atau Word tidak dibaca. PDF hasil pindai (gambar halaman, tanpa teks) ditolak dengan pesan yang jelas, karena BWA tidak membaca tulisan di dalam gambar.
+- **Penilaian**: Agent 1 mengecek enam hal (masalah, pengguna, fitur, layar, teknologi, batasan) lalu mengusulkan titik mulai. Usulannya tidak pernah melampaui daftar periksanya sendiri, dan kamu bebas memilih titik mana pun:
+  - **Mulai dari Ide**: Agent 1 mengembangkan idenya seperti biasa, dengan dokumenmu sebagai acuan.
+  - **Mulai dari Topologi**: Agent 1 menyusun brief dari dokumenmu; kamu memeriksanya, lalu memetakan fitur.
+  - **Langsung pilih jalur**: brief dan peta fitur disusun dari dokumenmu, lalu pilihan jalur langsung terbuka.
+- **Acuan untuk semua agen**: Ide, Topologi, Task, PRD, dan Website menerima dokumenmu, utuh sampai 30.000 huruf per pekerjaan. Dokumen yang lebih panjang dikirim sebagai ringkasan, yang dibuat sekali oleh asistenmu saat pertama kali dibutuhkan; teks lengkapnya tetap bisa dibaca lewat alat `get_reference_doc`. Hanya agen Website yang menerima gambar (`get_reference_image`), beserta keteranganmu untuk asisten yang tidak bisa melihat gambar.
+- **Dokumen acuan**: ikon klip di samping nama proyek membuka acuan proyek itu di tahap mana pun. Tambah atau hapus berkas, dan beri keterangan pada gambar. Kalau namanya sudah ada, pilih mengganti berkas lama atau menyimpan keduanya.
 
 ## Untuk pengembang
 
@@ -157,6 +171,7 @@ node --import tsx scripts/ui-logic-test.mjs      # alamat halaman, progres di Ri
 node --import tsx scripts/desktop-shell-test.mjs # menu aplikasi dan pesan saat menutup jendela di tiap sistem operasi
 node --import tsx scripts/website-test.mjs        # jalur Website: berkas yang aman, versi, pratinjau, foto, kredit, ekspor
 node --import tsx scripts/website-design-test.mjs # referensi desain, huruf tanpa internet, satu daftar alat website
+node --import tsx scripts/import-test.mjs         # impor PRD dan brief: pembaca berkas, API acuan, pekerjaan agen, penilaian
 node scripts/launch-test.mjs          # menyalakan aplikasi desktop hasil build dari release/ lalu memeriksanya
 ```
 
@@ -181,6 +196,9 @@ server/connect.ts      sambungkan satu klik untuk Claude Code dan Codex
 server/website/        jalur Website: akses berkas yang aman, folder, versi, server pratinjau, foto, kredit, ekspor, referensi desain, huruf
 server/agents/website.ts  instruksi untuk pekerjaan website asisten (bangun, revisi)
 shared/websiteTools.ts satu daftar alat website_* yang boleh dipakai pekerjaan website
+server/references/     dokumen acuan yang diimpor: pembaca (PDF, Word, ODT, RTF, HTML), penyimpanan, bagian acuan untuk agen
+server/agents/assess.ts  penilai impor (daftar periksa, titik mulai) dan brief yang disusun dari dokumen
+shared/importFiles.ts  jenis berkas dan batas untuk impor, dipakai bersama server dan layar
 third_party/           karya pihak lain yang ikut BWA: data desain ui-ux-pro-max, lisensi frontend-design
 bridge/                MCP server (stdio) dan CLI untuk agent coding
 plugins/bwa/           plugin Claude Code (/bwa:start); juga dipasang sebagai /bwa oleh tombol Hubungkan, dan codex/ sebagai $bwa
@@ -204,6 +222,7 @@ scripts/               build desktop, ikon, tes
 - Server hanya mendengarkan di 127.0.0.1 dan menolak Host atau Origin selain localhost, jadi situs web lain tidak bisa memanggilnya.
 - Menyambungkan agent hanya mengubah konfigurasinya setelah kamu setuju, dan hanya entri milik BWA.
 - Alat website hanya menjangkau folder website proyek itu: jalur yang keluar folder, nama perangkat Windows, dan tautan yang menunjuk ke luar ditolak. Pratinjau berjalan di port-nya sendiri, di `p-<id>.localhost`, yang ditolak API sebagai origin.
+- Dokumen acuan yang diimpor tetap di folder data BWA di komputer ini dan ikut terhapus bersama proyeknya. Yang dikirim ke asistenmu hanya teksnya, atau ringkasannya, di pekerjaan yang memakainya.
 - Untuk mengakses BWA dari perangkat lain, set `HOST=0.0.0.0` dan `BWA_ALLOWED_HOSTS` dengan sadar.
 
 ## Lisensi

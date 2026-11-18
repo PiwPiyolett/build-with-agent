@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-From a one-sentence idea to tasks that a coding agent builds and ticks off, a PRD you can share, or a website you preview and revise by clicking on it. The default build is themed for SMK Telkom Purwokerto; a general edition without the school's branding can be built too (see For developers).
+From a one-sentence idea (or a PRD or brief you already have) to tasks that a coding agent builds and ticks off, a PRD you can share, or a website you preview and revise by clicking on it. The default build is themed for SMK Telkom Purwokerto; a general edition without the school's branding can be built too (see For developers).
 
 **[Download the latest version](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** for Windows, macOS, or Linux. BWA is free and runs on your own computer.
 
@@ -18,6 +18,8 @@ BWA runs three AI agents. Their brain is the coding agent you already use, **Cla
    - **Build it with a coding agent**: Agent 3 splits the features into ordered tasks. Claude Code, Codex, Cursor, and other agents take them over MCP, implement them in your repository, and tick them off in BWA live.
    - **Write a PRD (.md)**: a complete Product Requirements Document for your team, client, lecturer, or investors.
    - **Make a website**: your assistant builds a static website (HTML, CSS, JavaScript) in a folder of its own. You preview it in BWA, revise it by clicking on it, and export it as a zip ready to upload. This path can also start straight from the idea, without a topology.
+
+Already have a PRD or brief? Drop it into the idea box: Agent 1 checks how complete it is, suggests where to start, and every agent keeps it as a reference (see [Import a PRD or brief](#import-a-prd-or-brief)).
 
 > The app's interface is currently in Indonesian. The agents answer in the language of your idea.
 
@@ -89,7 +91,7 @@ To continue a project later in a fresh session, type `/bwa task` (or `/bwa task 
 - The Timeout setting limits how long an agent may take to answer one job after picking it up; time waiting in the queue does not count.
 - One session answers one job at a time. A PRD is two jobs, so it is faster with two sessions standby.
 - The agent's own model decides quality and speed. To switch models midway (for example Sonnet for ideas, Opus for topology and tasks): press Esc, run `/model`, then type `/bwa` or "continue". Jobs sent in the meantime wait in the queue for about two minutes.
-- In brain mode the session never touches your files. Code is written only after the handover. The one exception is a website job, which writes only to that project's website folder, through BWA's `website_*` tools.
+- In brain mode the session never touches your files. Code is written only after the handover. The one exception is a website job, which writes only to that project's website folder, through BWA's `website_*` tools. A job that carries your imported references may also read them, read-only, with `get_reference_doc` and `get_reference_image`.
 
 </details>
 
@@ -117,6 +119,18 @@ Choose **Jadikan website** (Make a website) after the topology, or **Langsung ba
 - **Export**: download a zip with the site at its root and `CARA-MENGUNGGAH.txt`, a guide for Netlify Drop, GitHub Pages and cPanel hosting.
 
 In the Claude app, allow BWA's tools permanently when asked, or a build asks once per file. The `/bwa` command in Claude Code already allows them.
+
+## Import a PRD or brief
+
+Already have a document? Drop it into the idea box on the home page, attach it with the paper clip, or paste it (a paste longer than 1,000 characters becomes an attachment, so nothing is cut off). Then click **Impor dan nilai** (Import and assess).
+
+- **Files**: PDF, Word (.docx), OpenDocument (.odt), RTF, HTML, Markdown and plain text, plus PNG, JPG and WebP pictures as examples of the look you want. Up to 20 MB per file and 20 references per project. Pictures inside a PDF or Word file are not read. A scanned PDF (pictures of pages, no text) is refused with a clear message, because BWA does not read text in images.
+- **Assessment**: Agent 1 checks six things (problem, users, features, screens, technology, constraints) and suggests where to start. The suggestion never goes further than its own checklist allows, and you can pick any start:
+  - **Mulai dari Ide** (start at Idea): Agent 1 develops the idea as usual, with your documents as reference.
+  - **Mulai dari Topologi** (start at Topology): Agent 1 writes the brief from your documents; you check it, then map the features.
+  - **Langsung pilih jalur** (choose the path straight away): the brief and the feature map are made from your documents, and the choice of path opens.
+- **References for every agent**: Idea, Topology, Tasks, PRD and Website all receive your documents, in full up to 30,000 characters per job. Longer ones go as a summary, made once by your assistant the first time a job needs it; the full text stays readable with the `get_reference_doc` tool. Only the Website agent receives the pictures (`get_reference_image`), with your description of each for assistants that cannot see images.
+- **Dokumen acuan** (references): the paper clip next to the project name opens the project's references on every stage. Add or remove files and describe pictures. When a name is taken, choose to replace the old file or keep both.
 
 ## For developers
 
@@ -159,6 +173,7 @@ node --import tsx scripts/ui-logic-test.mjs      # page addresses, progress on R
 node --import tsx scripts/desktop-shell-test.mjs # the app menu and close dialog on each operating system
 node --import tsx scripts/website-test.mjs        # the Website path: safe files, versions, preview, photos, credits, export
 node --import tsx scripts/website-design-test.mjs # design references, offline fonts, one list of website tools
+node --import tsx scripts/import-test.mjs         # importing PRDs and briefs: readers, references API, agent jobs, assessment
 node scripts/launch-test.mjs          # start the packaged desktop app from release/ and check it
 ```
 
@@ -183,6 +198,9 @@ server/connect.ts      one-click connect for Claude Code and Codex
 server/website/        the Website path: safe file access, folders, versions, preview server, photos, credits, export, design references, fonts
 server/agents/website.ts  instructions for the assistant's website jobs (build, revise)
 shared/websiteTools.ts the one list of website_* tools a website job may use
+server/references/     imported references: readers (PDF, Word, ODT, RTF, HTML), storage, the agents' reference section
+server/agents/assess.ts  the import assessor (checklist, start point) and the brief written from documents
+shared/importFiles.ts  file kinds and limits for importing, shared by the server and the screens
 third_party/           work by others that BWA ships: the ui-ux-pro-max design data, the frontend-design license
 bridge/                MCP server (stdio) and CLI for coding agents
 plugins/bwa/           Claude Code plugin (/bwa:start); also installed as /bwa by the Connect button, and codex/ as $bwa
@@ -206,6 +224,7 @@ scripts/               desktop build, icons, tests
 - The server listens on 127.0.0.1 only and rejects any Host or Origin other than localhost, so websites cannot call it.
 - Connecting an agent changes its configuration only after you confirm, and only BWA's own entries.
 - The website tools reach only the project's website folder: paths that leave it, Windows device names, and links that point outside it are refused. The preview runs on its own port, at `p-<id>.localhost`, which the API refuses as an origin.
+- Imported references stay in BWA's data folder on this computer and are removed with their project. Only their text, or a summary, goes to your assistant, in the jobs that use it.
 - To reach BWA from another device, set `HOST=0.0.0.0` and `BWA_ALLOWED_HOSTS` deliberately.
 
 ## License
