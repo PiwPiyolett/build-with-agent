@@ -65,18 +65,41 @@ export const MOTION_PRESETS = {
   hover: ["lift", "grow", "glow", "dim"],
   scroll: ["reveal-up", "reveal-fade", "reveal-scale"],
   text: ["letters", "words", "typewriter"],
+  /** for as long as the layer shows: its fills as a slowly moving gradient */
+  loop: ["gradient"],
 } as const;
+/** The curves a motion can follow: settling quickly, smooth both ends, even, or with a little bounce. */
+export const EASINGS = ["ease-out", "ease-in-out", "linear", "spring"] as const;
 export interface MotionStep {
   preset: string;
   /** milliseconds */
   duration: number;
   delay: number;
+  /** unset: ease-out (or ease-in-out for loops) */
+  easing?: (typeof EASINGS)[number];
 }
 export interface Motion {
   enter?: MotionStep;
   hover?: MotionStep;
   scroll?: MotionStep;
   text?: MotionStep;
+  loop?: MotionStep;
+}
+
+/** Prototype: what starts an interaction, what it does, and how the next screen comes in. */
+export const TRIGGERS = ["click", "after-delay"] as const;
+export const ACTIONS = ["navigate", "back"] as const;
+export const TRANSITIONS = ["instant", "fade", "slide-left", "slide-right", "slide-up", "slide-down"] as const;
+export interface Interaction {
+  trigger: (typeof TRIGGERS)[number];
+  /** after-delay: milliseconds to wait */
+  delay?: number;
+  action: (typeof ACTIONS)[number];
+  /** navigate: the screen to show (a screen or frame placed straight on a page) */
+  target?: string;
+  transition: (typeof TRANSITIONS)[number];
+  /** milliseconds */
+  duration: number;
 }
 
 export interface DesignNode {
@@ -117,6 +140,10 @@ export interface DesignNode {
   bindings?: Record<string, string>;
   /** the variable mode (light, dark) this screen or frame shows; unset: the design's first mode */
   mode?: string;
+  /** prototype: at most one per trigger (a click on this layer, or a wait on a screen) */
+  interactions?: Interaction[];
+  /** a page: the screen Play starts on (unset: the first screen) */
+  flowStart?: string;
   motion: Motion;
 }
 

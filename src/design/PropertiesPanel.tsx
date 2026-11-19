@@ -7,6 +7,8 @@ import type { AutoLayout, Command, DesignDocument, DesignNode, Paint, SizeMode }
 import { cx } from "../lib/format";
 import { isMainComponent } from "../../shared/design/index";
 import { ComponentSection } from "./ComponentSection";
+import { MotionPanel } from "./MotionPanel";
+import { PrototypePanel } from "./PrototypePanel";
 import { shownSize } from "./geometry";
 import { modeOf, tieProps, untieProps, VarChip, VarPicker } from "./VariableBits";
 import type { Rect } from "./viewport";
@@ -113,6 +115,34 @@ interface Props {
   onGoTo: (id: string) => void;
   /** Jadikan komponen (Ctrl+Alt+K) for the selection */
   onMakeComponent: () => void;
+  tab: RightTab;
+  onTab: (tab: RightTab) => void;
+  pageId: string;
+  onPlay: () => void;
+  onRefuse: (message: string) => void;
+}
+
+export type RightTab = "design" | "prototype" | "motion";
+const RIGHT_TABS: [RightTab, string][] = [
+  ["design", "Desain"],
+  ["prototype", "Prototipe"],
+  ["motion", "Gerak"],
+];
+
+/** The panel's tabs, like Figma's Design and Prototype (plus BWA's Gerak). */
+function Tabs({ tab, onTab, name }: { tab: RightTab; onTab: (tab: RightTab) => void; name?: string }) {
+  return (
+    <>
+      <div className="design-tabs" role="tablist" aria-label="Panel properti">
+        {RIGHT_TABS.map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} className={cx("design-tab", tab === key && "is-active")} onClick={() => onTab(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {name && <div className="truncate px-3 pb-1 pt-1.5 text-[11.5px] text-steel">{name}</div>}
+    </>
+  );
 }
 
 /** Several main components side by side, not in a set yet: they can become one variant set. */
@@ -125,14 +155,29 @@ const combinable = (doc: DesignDocument, ids: string[]) => {
   );
 };
 
-export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage, onGoTo, onMakeComponent }: Props) {
+export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage, onGoTo, onMakeComponent, tab, onTab, pageId, onPlay, onRefuse }: Props) {
+  const one = selection.length === 1 ? doc.nodes[selection[0]] : undefined;
+  if (tab === "prototype") {
+    return (
+      <aside className="design-panel design-right" aria-label="Properti">
+        <Tabs tab={tab} onTab={onTab} name={one?.name} />
+        <PrototypePanel doc={doc} pageId={pageId} node={one ?? null} run={run} onPlay={onPlay} />
+      </aside>
+    );
+  }
+  if (tab === "motion") {
+    return (
+      <aside className="design-panel design-right" aria-label="Properti">
+        <Tabs tab={tab} onTab={onTab} name={one?.name} />
+        {one ? <MotionPanel node={one} run={run} onRefuse={onRefuse} /> : <p className="px-3 pt-2 text-[12.5px] leading-relaxed text-steel">Pilih satu lapisan untuk mengatur geraknya: saat muncul, saat kursor di atasnya, saat digulir, efek teks, atau gradien bergerak.</p>}
+      </aside>
+    );
+  }
   if (selection.length !== 1) {
     return (
       <aside className="design-panel design-right" aria-label="Properti">
-        <div className="design-panel-head">
-          <span>Desain</span>
-        </div>
-        <p className="px-3 text-[12.5px] leading-relaxed text-steel">
+        <Tabs tab={tab} onTab={onTab} />
+        <p className="px-3 pt-2 text-[12.5px] leading-relaxed text-steel">
           {selection.length ? `${selection.length} objek dipilih. Geser bersama-sama, atau pilih satu untuk mengubah propertinya.` : "Pilih objek di kanvas untuk mengubah propertinya. Tekan Ctrl+K untuk mencari perintah."}
         </p>
         {combinable(doc, selection) && (
@@ -163,10 +208,7 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage,
 
   return (
     <aside className="design-panel design-right" aria-label="Properti">
-      <div className="design-panel-head">
-        <span>Desain</span>
-        <span className="truncate pl-2 text-[11px] font-normal normal-case text-steel">{node.name}</span>
-      </div>
+      <Tabs tab={tab} onTab={onTab} name={node.name} />
 
       <ComponentSection doc={doc} node={node} run={run} onGoTo={onGoTo} onMakeComponent={onMakeComponent} />
 

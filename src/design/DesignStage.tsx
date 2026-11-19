@@ -16,6 +16,7 @@ import {
   Square,
   Star,
   Type,
+  Play,
   Undo2,
 } from "lucide-react";
 import { inCopy, isMainComponent, newNodeId, type Command, type DesignDocument } from "../../shared/design/index";
@@ -30,6 +31,10 @@ import { LayersPanel, type LeftTab } from "./LayersPanel";
 import { PaletteDialog } from "./PaletteDialog";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { VariablesDialog } from "./VariablesDialog";
+import { PlayMode } from "./PlayMode";
+import { NEW_LINK } from "./PrototypePanel";
+import type { RightTab } from "./PropertiesPanel";
+import { isScreen } from "../../shared/design/prototype";
 import { fitTo, zoomAt, type Point, type Rect, type Viewport } from "./viewport";
 
 const TOOLS: { tool: Tool; label: string; key?: string; Icon: typeof Square }[] = [
@@ -77,6 +82,9 @@ export default function DesignStage({ project }: { project: Project }) {
   const [palette, setPalette] = useState(false);
   const [leftTab, setLeftTab] = useState<LeftTab>("layers");
   const [variablesOpen, setVariablesOpen] = useState(false);
+  const [rightTab, setRightTab] = useState<RightTab>("design");
+  /** Play mode, from this screen (or the page's start screen when undefined) */
+  const [playing, setPlaying] = useState<{ from?: string } | null>(null);
   const [editingText, setEditingText] = useState<string | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const fitted = useRef(false);
@@ -235,6 +243,23 @@ export default function DesignStage({ project }: { project: Project }) {
     if (ok) setSelection([id]);
   };
 
+  /** Play from the selected screen (the one the selection is on), else from the page's start screen. */
+  const play = () => {
+    if (!doc || !pageId) return;
+    const first = selection[0] ? topLevel(selection[0]) : undefined;
+    setPlaying({ from: first && isScreen(doc, first) ? first : undefined });
+  };
+
+  /** A link dragged on the canvas: a click on `from` now leads to `screen` (keeping its transition if it had one). */
+  const link = (from: string, screen: string) => {
+    const node = doc?.nodes[from];
+    if (!node) return;
+    const steps = node.interactions ?? [];
+    const old = steps.find((s) => s.trigger === "click");
+    const step = { trigger: "click", action: "navigate", target: screen, transition: old?.transition ?? NEW_LINK.transition, duration: old?.duration ?? NEW_LINK.duration };
+    void run([{ name: "node.update", params: { id: from, props: { interactions: [...steps.filter((s) => s.trigger !== "click"), step] } } }]);
+  };
+
   /** Every palette action and shortcut lands here. */
   const perform = (action: string) => {
     if (!doc || !pageId) return;
@@ -296,6 +321,12 @@ export default function DesignStage({ project }: { project: Project }) {
         if (!copy?.componentId) return toast("Pilih salinan komponen dulu.", "error");
         return goTo(copy.componentId);
       }
+      case "view.play":
+        return play();
+      case "view.prototype":
+        return setRightTab("prototype");
+      case "view.motion":
+        return setRightTab("motion");
       case "view.assets":
         return setLeftTab("assets");
       case "view.variables":
@@ -319,7 +350,7 @@ export default function DesignStage({ project }: { project: Project }) {
   // ---------- keyboard ----------
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
-      if (typing(e) || palette || variablesOpen) return;
+      if (typing(e) || palette || variablesOpen || playing) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const act = (action: string) => {
@@ -331,6 +362,7 @@ export default function DesignStage({ project }: { project: Project }) {
         setSpaceDown(true);
         return;
       }
+      if (mod && e.altKey && key === "enter") return act("view.play");
       if (mod && e.altKey && key === "k") return act("component.create");
       if (mod && e.altKey && key === "b") return act("component.detach");
       if (mod && key === "k") return (e.preventDefault(), setPalette(true));
@@ -455,6 +487,9 @@ export default function DesignStage({ project }: { project: Project }) {
           <button type="button" className="design-icon-btn" disabled={!data.canRedo} onClick={() => void undo(true)} title={data.canRedo ? `Ulangi ${data.redoLabel} (Ctrl+Y)` : "Tidak ada yang bisa diulangi"} aria-label="Ulangi">
             <Redo2 size={16} />
           </button>
+          <button type="button" className="design-icon-btn" onClick={play} title="Putar prototipe (Ctrl+Alt+Enter)" aria-label="Putar prototipe">
+            <Play size={16} />
+          </button>
           <button type="button" className="design-zoom" onClick={fit} title="Pas ke layar (Shift+1)">
             {Math.round(viewport.zoom * 100)}%
           </button>
@@ -495,6 +530,8 @@ export default function DesignStage({ project }: { project: Project }) {
           onPlaceImage={(container, at) => pickImage({ container, at })}
           onRefuse={(message) => toast(message, "error")}
           onMeasure={setSelectedBox}
+          prototype={rightTab === "prototype"}
+          onLink={link}
         />
         <PropertiesPanel
           doc={doc}
@@ -504,9 +541,15 @@ export default function DesignStage({ project }: { project: Project }) {
           onReplaceImage={(nodeId) => pickImage({ replace: nodeId })}
           onGoTo={goTo}
           onMakeComponent={() => void makeComponent()}
+          tab={rightTab}
+          onTab={setRightTab}
+          pageId={pageId}
+          onPlay={play}
+          onRefuse={(message) => toast(message, "error")}
         />
       </div>
       {variablesOpen && <VariablesDialog doc={doc} run={run} onClose={() => setVariablesOpen(false)} />}
+      {playing && <PlayMode doc={doc} pageId={pageId} from={playing.from} assetUrl={(src) => `/api/projects/${id}/design/${src}`} onClose={() => setPlaying(null)} />}
 
       {/* The command bar: the palette now; in stage D-6 it also takes requests for the AI. */}
       <button type="button" className="design-command-bar" onClick={() => setPalette(true)}>

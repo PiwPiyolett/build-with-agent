@@ -5,13 +5,20 @@ import { DesignError, draft, type Command, type CommandResult, type CommandSpec 
 import { carryCopyIndex, checkCopyOf, checkHolder, checkRemovable, COPY_COMMANDS, inCopy, overrideKeys, syncCopies } from "./instances.ts";
 import { CONTAINERS, defaultNode, newNodeId, type DesignDocument, type DesignNode, type NodeType } from "./model.ts";
 import { applyProps } from "./props.ts";
+import { interactionProblem } from "./prototype.ts";
 import { bindingsReplacedBy, linkProblem, VARIABLE_COMMANDS, writtenValue } from "./variables.ts";
 
 export { DesignError, type Command, type CommandResult };
 
 /** Refuses a node whose bindings or mode point at variables or modes the design does not have. */
-const checkLinks = (doc: DesignDocument, node: DesignNode) => {
-  const problem = linkProblem(doc, node);
+/**
+ * Refuses a node whose bindings or mode point at variables or modes the design does not have. Prototype links are
+ * checked only when they are being set (`changed`): a link whose screen was deleted later is just broken, and must not
+ * stop other edits to that layer.
+ */
+const checkLinks = (doc: DesignDocument, node: DesignNode, changed?: Record<string, unknown>) => {
+  const linksChanged = !changed || "interactions" in changed || "flowStart" in changed;
+  const problem = linkProblem(doc, node) ?? (linksChanged ? interactionProblem(doc, node) : null);
   if (problem) throw new DesignError(`"${node.name}": ${problem}.`);
 };
 
@@ -238,7 +245,7 @@ COMMANDS["node.update"] = {
       throw new DesignError(`"${node.name}": ${(err as Error).message}.`);
     }
     if (next.bindings && !Object.keys(next.bindings).length) delete next.bindings;
-    checkLinks(doc, next);
+    checkLinks(doc, next, props);
     if ("componentId" in props) checkCopyOf(doc.nodes, props.componentId, node.parent);
     if ("variant" in props && props.variant !== undefined && doc.nodes[node.parent ?? ""]?.type !== "componentSet") {
       throw new DesignError(`"${node.name}": nilai varian hanya untuk komponen di dalam kumpulan varian. Gabungkan dulu komponennya sebagai varian.`);

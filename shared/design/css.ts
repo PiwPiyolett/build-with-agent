@@ -119,9 +119,16 @@ export function nodeStyle(node: DesignNode, parent: DesignNode | null, opts: Sty
 
   // Paint: fills (last on top), strokes inside, shadows, corners, opacity.
   if (node.type !== "text" && node.fills.length) {
-    const layers = node.fills.map((f, i) => paint(node, `fills.${i}`, f.color, f.opacity)).reverse();
-    if (layers.length === 1) style.backgroundColor = layers[0];
-    else style.backgroundImage = layers.map((c) => `linear-gradient(${c}, ${c})`).join(", ");
+    const colors = node.fills.map((f, i) => paint(node, `fills.${i}`, f.color, f.opacity));
+    if (node.motion.loop?.preset === "gradient" && colors.length > 1) {
+      // The moving gradient (motion.ts): the fills, first to last, on a background twice as wide that slides along.
+      style.backgroundImage = `linear-gradient(120deg, ${colors.join(", ")})`;
+      style.backgroundSize = "200% 200%";
+    } else {
+      const layers = colors.reverse();
+      if (layers.length === 1) style.backgroundColor = layers[0];
+      else style.backgroundImage = layers.map((c) => `linear-gradient(${c}, ${c})`).join(", ");
+    }
   }
   const shadows = [
     ...node.strokes.flatMap((s, i) => (s.width > 0 ? [`inset 0 0 0 ${px(s.width)} ${paint(node, `strokes.${i}`, s.color)}`] : [])),

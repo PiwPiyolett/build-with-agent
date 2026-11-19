@@ -1,6 +1,6 @@
 // What each property of a design node may hold, checked the same way for commands (hands, palette, AI) and for whole
 // documents read from disk or an import. Every refusal says which property and why, in Indonesian.
-import { MOTION_PRESETS, type DesignNode, type NodeType } from "./model.ts";
+import { ACTIONS, EASINGS, MOTION_PRESETS, TRANSITIONS, TRIGGERS, type DesignNode, type NodeType } from "./model.ts";
 import { bindingKind } from "./variables.ts";
 
 type Check = (value: unknown, node: DesignNode) => string | null;
@@ -35,8 +35,26 @@ const list = (max: number, item: (v: unknown) => string | null) => (v: unknown) 
   return null;
 };
 
+/** A field that may be left out. */
+const optional = (check: (v: unknown) => string | null) => (v: unknown) => (v === undefined ? null : check(v));
+const interaction = (v: unknown) => {
+  const problem = shape({
+    trigger: oneOf(TRIGGERS),
+    delay: optional(range(0, 60_000)),
+    action: oneOf(ACTIONS),
+    target: optional((t) => (typeof t === "string" && t ? null : "harus id layar")),
+    transition: oneOf(TRANSITIONS),
+    duration: range(0, 5_000),
+  })(v);
+  if (problem) return problem;
+  const step = v as Record<string, unknown>;
+  if (step.action === "navigate" && step.target === undefined) return "target: pindah layar butuh layar tujuan";
+  if (step.trigger === "after-delay" && step.delay === undefined) return "delay: pindah setelah jeda butuh lama jedanya";
+  return null;
+};
+
 const motionStep = (presets: readonly string[]) =>
-  shape({ preset: oneOf(presets), duration: range(0, 10_000), delay: range(0, 10_000) });
+  shape({ preset: oneOf(presets), duration: range(0, 60_000), delay: range(0, 10_000), easing: optional(oneOf(EASINGS)) });
 
 export const PROPS: Record<string, Check> = {
   name: (v) => (typeof v === "string" && v.length <= 200 ? null : "harus teks, paling panjang 200 huruf"),
@@ -101,6 +119,15 @@ export const PROPS: Record<string, Check> = {
     return null;
   },
   mode: onlyFor(["screen", "frame", "component", "instance"], (v) => (typeof v === "string" && v ? null : "harus id mode")),
+  interactions: (v, node) => {
+    const problem = list(4, interaction)(v);
+    if (problem) return problem;
+    const steps = v as { trigger: string }[];
+    if (new Set(steps.map((s) => s.trigger)).size !== steps.length) return "hanya satu interaksi per pemicu (satu klik, satu jeda)";
+    if (steps.some((s) => s.trigger === "after-delay") && node.type !== "screen" && node.type !== "frame") return "pindah setelah jeda hanya untuk layar";
+    return null;
+  },
+  flowStart: onlyFor(["page"], (v) => (typeof v === "string" && v ? null : "harus id layar")),
   motion: (v) => {
     if (!v || typeof v !== "object" || Array.isArray(v)) return "harus objek";
     for (const [key, step] of Object.entries(v)) {
@@ -114,7 +141,7 @@ export const PROPS: Record<string, Check> = {
 };
 
 /** Properties a node may simply not have (only some kinds of node use them). */
-export const OPTIONAL = new Set(["text", "image", "icon", "componentId", "variant", "bindings", "mode"]);
+export const OPTIONAL = new Set(["text", "image", "icon", "componentId", "variant", "bindings", "mode", "interactions", "flowStart"]);
 
 /** Properties whose value is an object: an update merges into them, so only what changes needs sending. */
 export const MERGED = new Set(["text", "layout", "sizing", "image", "icon", "motion"]);

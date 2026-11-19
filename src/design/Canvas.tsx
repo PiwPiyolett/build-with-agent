@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { CONTAINERS, inCopy, newNodeId, type Command, type DesignDocument, type DesignNode, type NodeType } from "../../shared/design/index";
 import { variableStyle } from "../../shared/design/css";
+import { isScreen } from "../../shared/design/prototype";
+import { playStart, prototypeLinks } from "./play";
 import { cx } from "../lib/format";
 import { geometryCommand, moveRect, resizeRect, type Handle } from "./geometry";
 import { clickTarget, doubleClickTarget } from "./picking";
@@ -44,7 +46,14 @@ interface Props {
   onRefuse: (message: string) => void;
   /** the one selected layer's laid-out box, so the panel can show the real size of hugging and filling layers */
   onMeasure: (rect: Rect | null) => void;
+  /** the Prototipe tab is open: links show as arrows, and the selection gets a handle to drag a new one */
+  prototype: boolean;
+  /** a link dragged from a layer onto a screen */
+  onLink: (from: string, screen: string) => void;
 }
+
+/** Figma's prototype blue, in both editions. */
+const LINK_COLOR = "#0d99ff";
 
 const rectOf = (n: DesignNode): Rect => ({ x: n.x, y: n.y, width: n.width, height: n.height });
 
@@ -326,6 +335,46 @@ export function Canvas(props: Props) {
   );
   const opts: DrawOptions = { assetUrl: props.assetUrl, overrides, editingText: props.editingText };
   const pageVariables = useMemo(() => variableStyle(doc), [doc.modes, doc.variables]);
+  const [linking, setLinking] = useState<{ from: string; at: Point } | null>(null);
+  const links = props.prototype ? prototypeLinks(doc, pageId) : [];
+  const startScreen = props.prototype ? playStart(doc, pageId).screen : null;
+  /** The screen (a screen or frame straight on the page) under a point in the window, if any. */
+  const screenAtPoint = (x: number, y: number) => {
+    let at = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>("[data-node]")?.dataset.node ?? null;
+    while (at && doc.nodes[at]?.parent && doc.nodes[at].parent !== pageId) at = doc.nodes[at].parent;
+    return at && isScreen(doc, at) ? at : null;
+  };
+  const startLink = (from: string, e: ReactPointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setLinking({ from, at: local(e) });
+    const move = (ev: PointerEvent) => setLinking({ from, at: local(ev) });
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setLinking(null);
+      const target = screenAtPoint(ev.clientX, ev.clientY);
+      let own: string | null = from;
+      while (own && doc.nodes[own]?.parent !== pageId) own = doc.nodes[own]?.parent ?? null;
+      if (target && target !== own) props.onLink(from, target);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  /** An arrow from a layer's side to a screen's side, in window pixels, curving like Figma's. */
+  const arrow = (from: Rect, to: Rect | null, end?: Point) => {
+    const a = screenBox(from);
+    const b = to ? screenBox(to) : null;
+    // Toward a screen on the left, the arrow leaves from the left side and arrives on the right, so it never loops.
+    const leftward = b ? b.left + b.width / 2 < a.left + a.width / 2 : end!.x < a.left + a.width / 2;
+    const sx = leftward ? a.left : a.left + a.width;
+    const sy = a.top + a.height / 2;
+    const ex = b ? (leftward ? b.left + b.width : b.left) : end!.x;
+    const ey = b ? b.top + Math.min(b.height / 2, 40) : end!.y;
+    const bend = Math.max(40, Math.abs(ex - sx) / 2);
+    const dir = leftward ? -1 : 1;
+    return `M ${sx} ${sy} C ${sx + dir * bend} ${sy}, ${ex - dir * bend} ${ey}, ${ex} ${ey}`;
+  };
   /** Components, copies and variant sets (and layers inside copies) are marked in Figma's purple. */
   const componentish = (id: string) => {
     const n = doc.nodes[id];
@@ -421,6 +470,56 @@ export function Canvas(props: Props) {
         </>
       )}
       {drawRect && <div className="design-selection" style={drawRect} />}
+
+      {/* Prototipe tab: where Play starts, every link as an arrow, and a handle to drag a new one from the selection. */}
+      {props.prototype && (
+        <>
+          {startScreen && visible.has(startScreen) && (() => {
+            const n = doc.nodes[startScreen];
+            const p = toScreen(view, { x: n.x, y: n.y });
+            return (
+              <div className="design-start-badge" style={{ left: p.x, top: p.y - 42 }} aria-label="Layar awal">
+                ▶ Awal
+              </div>
+            );
+          })()}
+          <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden>
+            <defs>
+              <marker id="bwa-link-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill={LINK_COLOR} />
+              </marker>
+            </defs>
+            {links.map((link, i) => {
+              const from = measured(link.from);
+              if (!from) return null;
+              if (!link.to || link.broken) {
+                const b = screenBox(from);
+                return (
+                  <g key={i}>
+                    <circle cx={b.left + b.width} cy={b.top + b.height / 2} r={4} fill={link.broken ? "#f24822" : LINK_COLOR} />
+                    <text x={b.left + b.width + 8} y={b.top + b.height / 2 + 4} fontSize={11} fontWeight={600} fill={link.broken ? "#f24822" : LINK_COLOR}>
+                      {link.broken ? "tujuan dihapus" : "↩ kembali"}
+                    </text>
+                  </g>
+                );
+              }
+              const to = measured(link.to);
+              if (!to) return null;
+              return <path key={i} d={arrow(from, to)} fill="none" stroke={LINK_COLOR} strokeWidth={2} strokeDasharray={link.trigger === "after-delay" ? "6 4" : undefined} markerEnd="url(#bwa-link-head)" />;
+            })}
+            {linking && measured(linking.from) && <path d={arrow(measured(linking.from)!, null, linking.at)} fill="none" stroke={LINK_COLOR} strokeWidth={2} markerEnd="url(#bwa-link-head)" />}
+          </svg>
+          {single && boxes[single] && doc.nodes[single]?.type !== "page" && (
+            <div
+              className="design-link-handle"
+              style={{ left: screenBox(boxes[single]).left + screenBox(boxes[single]).width - 7, top: screenBox(boxes[single]).top + screenBox(boxes[single]).height / 2 - 7 }}
+              onPointerDown={(e) => startLink(single, e)}
+              title="Tarik ke layar tujuan"
+              aria-label="Tarik ke layar tujuan untuk membuat sambungan"
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

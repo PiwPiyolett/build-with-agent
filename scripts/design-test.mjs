@@ -12,10 +12,12 @@ import { exportZip } from "../server/website/export.ts";
 import { restoreVersion, snapshot } from "../server/website/versions.ts";
 import { packDesign, unpackDesign } from "../server/design/bundle.ts";
 import { nodeStyle, variableStyle } from "../shared/design/css.ts";
+import { motionPlan, textPieces } from "../shared/design/motion.ts";
 import { fitTo, MAX_ZOOM, MIN_ZOOM, toCanvas, toScreen, visibleIds, zoomAt } from "../src/design/viewport.ts";
 import { geometryCommand, moveRect, resizeRect, shownSize } from "../src/design/geometry.ts";
 import { PALETTE, searchPalette } from "../src/design/palette.ts";
 import { clickTarget, doubleClickTarget } from "../src/design/picking.ts";
+import { playClick, playStart, playWait, prototypeLinks } from "../src/design/play.ts";
 import { strToU8, zipSync } from "fflate";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "bwa-design-test-"));
@@ -620,6 +622,93 @@ check(/hanya berisi komponen/.test(brokenBy((d) => {
   d.nodes.c_btn.type = "componentSet";
   d.nodes.c_btn.componentId = undefined;
 })), "kumpulan varian yang berisi selain komponen ditolak");
+
+// ---------- D-5: prototype links: what a click (or a wait) does, and where a page starts ----------
+
+const proto = runCommand(placed, create("screen", kitPage, { name: "Keranjang", x: 460 }, "s_cart")).doc;
+const go = (id, interactions) => update(id, { interactions });
+const toCart = { trigger: "click", action: "navigate", target: "s_cart", transition: "slide-left", duration: 300 };
+const linked = runCommand(proto, go("i_one", [toCart])).doc;
+check(same(linked.nodes.i_one.interactions, [toCart]), "klik pada salinan tombol: pindah ke layar Keranjang dengan geser ke kiri");
+check(refusal(() => validateDocument(linked)) === "", "dokumen dengan sambungan lolos pemeriksaan");
+check(/bukan layar/.test(refusal(() => runCommand(proto, go("i_one", [{ ...toCart, target: "c_btn_label" }])))), "tujuan yang bukan layar ditolak");
+check(/tidak ada/.test(refusal(() => runCommand(proto, go("i_one", [{ ...toCart, target: "s_hilang" }])))), "tujuan yang tidak ada ditolak");
+check(/transition/.test(refusal(() => runCommand(proto, go("i_one", [{ ...toCart, transition: "meledak" }])))), "transisi yang tidak dikenal ditolak");
+const waitThenGo = { trigger: "after-delay", delay: 1500, action: "navigate", target: "s_cart", transition: "fade", duration: 300 };
+check(/hanya untuk layar/.test(refusal(() => runCommand(proto, go("i_one", [waitThenGo])))), "pindah setelah jeda hanya untuk layar");
+const splash = runCommand(proto, go("s_home", [waitThenGo])).doc;
+check(splash.nodes.s_home.interactions[0].delay === 1500, "layar pembuka: pindah sendiri setelah 1,5 detik");
+check(/satu/.test(refusal(() => runCommand(proto, go("i_one", [toCart, { ...toCart, target: "s_home" }])))), "dua interaksi klik pada satu lapisan ditolak");
+check(/target/.test(refusal(() => runCommand(proto, go("i_one", [{ trigger: "click", action: "navigate", transition: "instant", duration: 0 }])))), "pindah layar tanpa tujuan ditolak");
+const backLink = runCommand(proto, go("c_btn_icon", [{ trigger: "click", action: "back", transition: "slide-right", duration: 250 }])).doc;
+check(backLink.nodes[backLink.nodes.i_two.children[0]].interactions?.[0]?.action === "back", "interaksi di komponen ikut ke salinannya (ikon menjadi tombol kembali)");
+const startsAtCart = runCommand(linked, update(kitPage, { flowStart: "s_cart" })).doc;
+check(startsAtCart.nodes[kitPage].flowStart === "s_cart", "halaman bisa punya layar awal");
+check(/bukan layar/.test(refusal(() => runCommand(linked, update(kitPage, { flowStart: "c_btn" })))), "layar awal harus layar di halaman itu");
+const cartGone = runCommand(startsAtCart, { name: "node.delete", params: { id: "s_cart" } }).doc;
+check(refusal(() => validateDocument(cartGone)) === "", "menghapus layar tujuan tidak merusak dokumen (sambungannya hanya putus)");
+check(refusal(() => runCommand(cartGone, update("i_one", { name: "Tombol beli" }))) === "", "lapisan dengan sambungan putus tetap bisa diubah (misalnya diganti nama)");
+
+// ---------- D-5: BWA's own motion library: presets become Web Animations keyframes ----------
+
+const EXPO_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
+const fadeUp = motionPlan("enter", { preset: "fade-up", duration: 400, delay: 100 }, { reducedMotion: false });
+check(
+  same(fadeUp, {
+    keyframes: [{ opacity: 0, transform: "translateY(16px)" }, { opacity: 1, transform: "none" }],
+    options: { duration: 400, delay: 100, easing: EXPO_OUT, fill: "both", iterations: 1 },
+  }),
+  "muncul fade-up: dari bawah 16 px dan transparan, 400 ms setelah jeda 100 ms, kurva ease-out",
+);
+check(same(motionPlan("enter", { preset: "scale-in", duration: 300, delay: 0 }, { reducedMotion: false }).keyframes, [{ opacity: 0, transform: "scale(0.92)" }, { opacity: 1, transform: "none" }]), "muncul scale-in: membesar dari 92%");
+check(same(motionPlan("enter", { preset: "slide-left", duration: 300, delay: 0 }, { reducedMotion: false }).keyframes[0], { opacity: 0, transform: "translateX(24px)" }), "muncul slide-left: datang dari kanan");
+check(same(motionPlan("enter", { preset: "blur-in", duration: 300, delay: 0 }, { reducedMotion: false }).keyframes, [{ opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "none" }]), "muncul blur-in: dari buram");
+check(same(motionPlan("hover", { preset: "lift", duration: 200, delay: 0 }, { reducedMotion: false }).keyframes, [{ transform: "none" }, { transform: "translateY(-4px)" }]), "hover lift: naik 4 px");
+check(same(motionPlan("hover", { preset: "dim", duration: 200, delay: 0 }, { reducedMotion: false }).keyframes, [{ opacity: 1 }, { opacity: 0.7 }]), "hover dim: meredup ke 70%");
+check(same(motionPlan("scroll", { preset: "reveal-up", duration: 500, delay: 0 }, { reducedMotion: false }).keyframes[0], { opacity: 0, transform: "translateY(24px)" }), "saat digulir reveal-up: naik 24 px ketika masuk layar");
+check(motionPlan("enter", { preset: "fade", duration: 300, delay: 0, easing: "spring" }, { reducedMotion: false }).options.easing === "cubic-bezier(0.34, 1.56, 0.64, 1)", "kurva pegas (spring) sedikit melewati lalu kembali");
+check(motionPlan("enter", { preset: "fade", duration: 300, delay: 0, easing: "linear" }, { reducedMotion: false }).options.easing === "linear", "kurva linear");
+const letters = motionPlan("text", { preset: "letters", duration: 300, delay: 0 }, { reducedMotion: false });
+check(letters.stagger === 30 && same(letters.keyframes, [{ opacity: 0, transform: "translateY(0.4em)" }, { opacity: 1, transform: "none" }]), "efek teks per huruf: tiap huruf naik, 30 ms setelah huruf sebelumnya");
+check(motionPlan("text", { preset: "words", duration: 300, delay: 0 }, { reducedMotion: false }).stagger === 80, "efek teks per kata: 80 ms antarkata");
+const typing = motionPlan("text", { preset: "typewriter", duration: 300, delay: 0 }, { reducedMotion: false });
+check(typing.options.easing === "steps(1, end)" && typing.stagger === 45 && same(typing.keyframes, [{ opacity: 0 }, { opacity: 1 }]), "mesin tik: huruf muncul satu per satu tanpa memudar, 45 ms per huruf");
+check(same(textPieces("Halo kak", "letters"), ["H", "a", "l", "o", " ", "k", "a", "k"]) && same(textPieces("Halo kak  Sari", "words"), ["Halo", " ", "kak", "  ", "Sari"]), "teks dipecah per huruf atau per kata, spasi tetap");
+const loop = motionPlan("loop", { preset: "gradient", duration: 6000, delay: 0 }, { reducedMotion: false });
+check(loop.options.iterations === Infinity && same(loop.keyframes.map((k) => k.backgroundPosition), ["0% 50%", "100% 50%", "0% 50%"]), "gradien bergerak: bergeser pelan bolak-balik tanpa henti");
+check(["enter", "hover", "scroll", "text", "loop"].every((slot) => motionPlan(slot, { preset: slot === "loop" ? "gradient" : "fade", duration: 300, delay: 0 }, { reducedMotion: true }) === null), "Windows meminta kurangi gerak: tidak ada animasi sama sekali");
+check(motionPlan("enter", { preset: "terbang", duration: 300, delay: 0 }, { reducedMotion: false }) === null && motionPlan("enter", { preset: "fade", duration: 0, delay: 0 }, { reducedMotion: false }) === null, "preset tak dikenal atau durasi 0: tidak ada animasi");
+const gradientCard = { ...placed.nodes.c_btn, fills: [{ color: "#e4262c", opacity: 1 }, { color: "#f59e0b", opacity: 1 }], motion: { loop: { preset: "gradient", duration: 6000, delay: 0 } } };
+const gradientStyle = nodeStyle(gradientCard, null);
+check(gradientStyle.backgroundImage === "linear-gradient(120deg, rgb(228, 38, 44), rgb(245, 158, 11))" && gradientStyle.backgroundSize === "200% 200%" && !gradientStyle.backgroundColor, "gradien bergerak: warna-warna isi menjadi satu gradien selebar dua kali");
+check(refusal(() => runCommand(placed, update("c_btn", { motion: { loop: { preset: "gradient", duration: 6000, delay: 0, easing: "linear" } } }))) === "", "gerak berulang (gradien) dan kurva tersimpan di lapisan");
+check(/easing/.test(refusal(() => runCommand(placed, update("c_btn", { motion: { enter: { preset: "fade", duration: 300, delay: 0, easing: "melompat" } } })))), "kurva yang tidak dikenal ditolak");
+
+// ---------- D-5: Play: which screen shows, what a click or a wait does, and the arrows on the canvas ----------
+
+const playDoc = runAll(linked, [
+  create("rect", "s_cart", { name: "Tombol kembali", x: 16, y: 16, width: 40, height: 40 }, "r_back"),
+  go("r_back", [{ trigger: "click", action: "back", transition: "instant", duration: 0 }]),
+]).doc;
+const firstState = playStart(playDoc, kitPage);
+check(firstState.screen === "s_home" && same(firstState.history, []) && firstState.transition === null, "Putar mulai dari layar pertama halaman bila belum ada layar awal");
+check(playStart(runCommand(playDoc, update(kitPage, { flowStart: "s_cart" })).doc, kitPage).screen === "s_cart", "Putar mulai dari layar awal halaman");
+check(playStart(playDoc, kitPage, "s_cart").screen === "s_cart", "Putar bisa mulai dari layar yang sedang dipilih");
+check(playStart(cartGone, kitPage).screen === "s_home", "layar awal yang sudah dihapus: mulai dari layar pertama");
+const atCart = playClick(playDoc, firstState, labelId(playDoc, "i_one"));
+check(atCart.screen === "s_cart" && same(atCart.history.map((h) => h.screen), ["s_home"]) && same(atCart.transition, { kind: "slide-left", duration: 300, back: false }), "klik teks di dalam tombol: interaksi tombolnya yang berlaku, pindah ke Keranjang dengan geser ke kiri");
+check(playClick(playDoc, firstState, "i_two") === firstState, "klik lapisan tanpa interaksi: tidak terjadi apa-apa");
+const backHome = playClick(playDoc, atCart, "r_back");
+check(backHome.screen === "s_home" && same(backHome.history, []) && same(backHome.transition, { kind: "slide-right", duration: 300, back: true }), "kembali: ke layar sebelumnya dengan transisi kedatangan yang dibalik");
+check(playClick(playDoc, playStart(playDoc, kitPage, "s_cart"), "r_back") !== undefined && playClick(playDoc, playStart(playDoc, kitPage, "s_cart"), "r_back").screen === "s_cart", "kembali tanpa riwayat: tetap di layar itu");
+const brokenStart = playStart(cartGone, kitPage);
+check(playClick(cartGone, brokenStart, "i_one") === brokenStart, "sambungan yang tujuannya dihapus: klik diabaikan");
+const waited = playWait(splash, playStart(splash, kitPage));
+check(waited?.delay === 1500 && waited.next.screen === "s_cart" && waited.next.transition.kind === "fade", "layar pembuka: setelah 1,5 detik pindah dengan memudar");
+check(playWait(splash, playStart(splash, kitPage, "s_cart")) === null, "layar tanpa jeda: tidak pindah sendiri");
+const arrows = prototypeLinks(playDoc, kitPage);
+check(arrows.some((a) => a.from === "i_one" && a.screen === "s_home" && a.to === "s_cart" && !a.broken) && arrows.some((a) => a.from === "r_back" && a.to === null), "panah prototipe: dari tombol ke layar tujuan; tombol kembali tanpa tujuan tetap");
+check(prototypeLinks(cartGone, kitPage).some((a) => a.from === "i_one" && a.broken), "panah ke layar yang dihapus ditandai putus");
 
 // ---------- the desain\ folder inside a website folder belongs to BWADesain, not to the website ----------
 
