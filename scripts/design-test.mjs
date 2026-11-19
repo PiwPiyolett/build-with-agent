@@ -1,7 +1,25 @@
-// BWADesain's core: the design document, the one list of commands that hands, the Ctrl+K palette and the AI all use,
-// undo and redo, and document validation. Pure logic, so no server is needed.
+// BWADesain: the design document, the one list of commands that hands, the Ctrl+K palette and the AI all use, undo
+// and redo, document validation, the desain\ folder kept apart from the website's files, saving, versions and the
+// .bwadesain file. Everything happens in throwaway folders.
 //   node --import tsx scripts/design-test.mjs
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { strFromU8, unzipSync } from "fflate";
 import { createDocument, createHistory, runCommand, validateDocument } from "../shared/design/index.ts";
+import { deleteFile, listFiles, readFile, writeFile } from "../server/website/files.ts";
+import { exportZip } from "../server/website/export.ts";
+import { restoreVersion, snapshot } from "../server/website/versions.ts";
+import { packDesign, unpackDesign } from "../server/design/bundle.ts";
+import { nodeStyle } from "../shared/design/css.ts";
+import { fitTo, MAX_ZOOM, MIN_ZOOM, toCanvas, toScreen, visibleIds, zoomAt } from "../src/design/viewport.ts";
+import { geometryCommand, moveRect, resizeRect, shownSize } from "../src/design/geometry.ts";
+import { PALETTE, searchPalette } from "../src/design/palette.ts";
+import { clickTarget, doubleClickTarget } from "../src/design/picking.ts";
+import { strToU8, zipSync } from "fflate";
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "bwa-design-test-"));
+process.on("exit", () => fs.rmSync(scratch, { recursive: true, force: true }));
 
 let failures = 0;
 const check = (ok, label) => {
@@ -223,6 +241,201 @@ for (const [what, run] of Object.entries(damages)) {
 const made = [created.doc, built, deleted.doc, resized.doc, retitled.doc, laidOut.doc, moving.doc, reordered.doc, reparented.doc, nested, duplicated.doc, grouped.doc, history.doc];
 check(made.every((d) => refusal(() => validateDocument(d)) === ""), `setiap dokumen hasil perintah lolos pemeriksaan (${made.length} dokumen)`);
 
+// ---------- the canvas draws every node with HTML and CSS: properties become CSS ----------
+
+/** A node of this type with BWA's defaults (made by the real command, inside a screen), then the given fields. */
+const node = (type, fields = {}) => {
+  const fresh = createDocument("x");
+  const withScreen = runCommand(fresh, create("screen", fresh.pages[0], {}, "n_scr")).doc;
+  return { ...runCommand(withScreen, create(type, "n_scr", {}, "n_x")).doc.nodes.n_x, ...fields };
+};
+const plainParent = node("frame", { layout: null });
+const rowParent = node("frame", { layout: { mode: "row", gap: 8, padding: [12, 16, 12, 16], align: "center", justify: "space-between", wrap: false } });
+const columnParent = node("frame", { layout: { mode: "column", gap: 8, padding: [0, 0, 0, 0], align: "stretch", justify: "start", wrap: false } });
+
+const free = nodeStyle(node("rect", { x: 40, y: 24, width: 120, height: 60 }), plainParent);
+check(free.position === "absolute" && free.left === "40px" && free.top === "24px" && free.width === "120px" && free.height === "60px", "objek di bingkai biasa: posisi absolut di x dan y, ukuran tetap");
+const flex = nodeStyle(rowParent, plainParent);
+check(
+  flex.display === "flex" && flex.flexDirection === "row" && flex.gap === "8px" && flex.padding === "12px 16px 12px 16px" && flex.alignItems === "center" && flex.justifyContent === "space-between",
+  "auto layout baris menjadi flexbox dengan jarak, padding, dan perataan",
+);
+const inRow = nodeStyle(node("rect", { sizing: { horizontal: "fill", vertical: "fixed" }, width: 50, height: 30 }), rowParent);
+check(inRow.position === "relative" && inRow.left === undefined && inRow.flex === "1 1 0px" && inRow.minWidth === "0px" && inRow.height === "30px", "anak isi-penuh (fill) di baris: flex 1, tanpa posisi x/y");
+const inColumn = nodeStyle(node("rect", { sizing: { horizontal: "fill", vertical: "hug" } }), columnParent);
+check(inColumn.alignSelf === "stretch" && inColumn.width === undefined && inColumn.height === "fit-content", "anak isi-penuh di kolom: align-self stretch; hug menjadi fit-content");
+check(nodeStyle(node("rect", { sizing: { horizontal: "fill", vertical: "fill" }, width: 70, height: 20 }), plainParent).width === "70px", "fill tanpa auto layout di induknya bersikap seperti ukuran tetap");
+const painted = nodeStyle(
+  node("rect", {
+    fills: [{ color: "#ff0000", opacity: 1 }, { color: "#0000ff", opacity: 0.5 }],
+    strokes: [{ color: "#111111", width: 2 }],
+    shadows: [{ x: 0, y: 4, blur: 12, spread: 0, color: "#00000033" }],
+    radius: [8, 8, 0, 0],
+    opacity: 0.9,
+  }),
+  plainParent,
+);
+check(painted.backgroundImage === "linear-gradient(rgba(0, 0, 255, 0.5), rgba(0, 0, 255, 0.5)), linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0))", "beberapa isi: yang terakhir di lapisan paling atas");
+check(painted.boxShadow === "inset 0 0 0 2px rgb(17, 17, 17), 0px 4px 12px 0px rgba(0, 0, 0, 0.2)", "garis di dalam (inset, tidak mengubah ukuran) lalu bayangan");
+check(painted.borderRadius === "8px 8px 0px 0px" && painted.opacity === "0.9", "sudut per pojok dan keburaman");
+check(nodeStyle(node("ellipse"), plainParent).borderRadius === "50%", "elips: sudut 50%");
+const words = nodeStyle(node("text", { text: { content: "Halo", fontFamily: "Plus Jakarta Sans", fontSize: 18, fontWeight: 600, lineHeight: 1.5, letterSpacing: 0.2, align: "center", color: "#1d1d1f" } }), plainParent);
+check(
+  words.fontFamily.startsWith('"Plus Jakarta Sans", ') && words.fontSize === "18px" && words.fontWeight === "600" && words.lineHeight === "1.5" && words.textAlign === "center" && words.color === "rgb(29, 29, 31)",
+  "teks: huruf dengan cadangan, ukuran, tebal, jarak baris, perataan, warna",
+);
+check(words.whiteSpace === "pre" && words.width === "max-content", "teks hug: satu baris selebar isinya");
+check(nodeStyle(node("frame", { visible: false }), plainParent).display === "none", "objek tersembunyi tidak digambar");
+check(nodeStyle(node("frame"), plainParent).overflow === "hidden", "bingkai memotong isinya yang keluar batas, seperti Figma");
+
+// ---------- the canvas view: moving around, zooming, and drawing only what can be seen ----------
+
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+const view = { x: 100, y: 50, zoom: 2 };
+const point = toCanvas(view, { x: 300, y: 250 });
+check(point.x === 100 && point.y === 100 && same(toScreen(view, point), { x: 300, y: 250 }), "titik layar ke kanvas dan kembali lagi");
+const cursor = { x: 640, y: 360 };
+const under = toCanvas(view, cursor);
+const zoomed = zoomAt(view, cursor, 1.5);
+const stillUnder = toCanvas(zoomed, cursor);
+check(near(zoomed.zoom, 3) && near(stillUnder.x, under.x) && near(stillUnder.y, under.y), "zoom di posisi kursor: titik di bawah kursor tidak bergeser");
+check(zoomAt(view, cursor, 1000).zoom === MAX_ZOOM && zoomAt(view, cursor, 0.00001).zoom === MIN_ZOOM, `zoom dibatasi ${MIN_ZOOM * 100}% sampai ${MAX_ZOOM * 100}%`);
+const fitted = fitTo({ x: 0, y: 0, width: 1000, height: 500 }, { width: 800, height: 600 }, 40);
+check(near(fitted.zoom, 0.72) && near(toScreen(fitted, { x: 500, y: 250 }).x, 400) && near(toScreen(fitted, { x: 500, y: 250 }).y, 300), "pas ke layar: semuanya muat dengan tepi 40px dan berada di tengah");
+const grid = Array.from({ length: 100 }, (_, i) => ({ id: `s${i}`, x: (i % 10) * 500, y: Math.floor(i / 10) * 1000, width: 390, height: 844 }));
+const seen = visibleIds(grid, { x: 0, y: 0, zoom: 1 }, { width: 1200, height: 800 });
+check(same(seen, ["s0", "s1", "s2"]), `dari 100 layar, hanya yang terlihat yang digambar (${seen.join(", ")})`);
+const edge = visibleIds(grid, { x: -380, y: 0, zoom: 1 }, { width: 100, height: 200 });
+check(same(edge, ["s0"]), "layar yang hanya terlihat sedikit di tepi tetap digambar");
+check(visibleIds(grid, { x: 0, y: 0, zoom: 0.05 }, { width: 1200, height: 800 }).length === 100, "saat diperkecil jauh, semua layar terlihat dan digambar");
+
+// ---------- moving and resizing on the canvas, as commands ----------
+
+const box = { x: 100, y: 100, width: 200, height: 100 };
+check(same(resizeRect(box, "se", 30, 20), { x: 100, y: 100, width: 230, height: 120 }), "pegangan kanan bawah: lebar dan tinggi bertambah, posisi tetap");
+check(same(resizeRect(box, "nw", 10, 10), { x: 110, y: 110, width: 190, height: 90 }), "pegangan kiri atas: posisi ikut bergeser, ukuran berkurang");
+check(same(resizeRect(box, "e", 25, 999), { x: 100, y: 100, width: 225, height: 100 }), "pegangan sisi kanan: hanya lebar yang berubah");
+check(same(resizeRect(box, "e", -500, 0), { x: 100, y: 100, width: 1, height: 100 }), "ukuran tidak bisa lebih kecil dari 1 px");
+check(same(resizeRect(box, "w", 500, 0), { x: 299, y: 100, width: 1, height: 100 }), "pegangan kiri ditarik melewati kanan: berhenti di 1 px, sisi kanan tetap");
+check(same(resizeRect(box, "se", 40, 0, { keepRatio: true }), { x: 100, y: 100, width: 240, height: 120 }), "Shift menjaga rasio lebar dan tinggi");
+check(same(moveRect(box, 10.4, -5.6), { x: 110, y: 94, width: 200, height: 100 }), "geser dibulatkan ke piksel utuh");
+check(same(resizeRect(box, "s", 0, 12.7), { x: 100, y: 100, width: 200, height: 113 }), "ubah ukuran dibulatkan ke piksel utuh");
+
+const moved = geometryCommand([{ id: "n_card1", from: box, to: moveRect(box, 20, 0) }]);
+check(moved?.name === "node.update" && same(moved.params, { id: "n_card1", props: { x: 120 } }), "geser satu objek: satu node.update berisi nilai yang berubah saja");
+const sized = geometryCommand([{ id: "n_card1", from: box, to: resizeRect(box, "nw", 10, 10) }]);
+check(same(sized?.params?.props, { x: 110, y: 110, width: 190, height: 90 }), "ubah ukuran: posisi dan ukuran dalam satu perintah");
+const several = geometryCommand([
+  { id: "n_card1", from: box, to: moveRect(box, 5, 5) },
+  { id: "n_card3", from: box, to: moveRect(box, 5, 5) },
+]);
+check(several?.name === "batch" && several.params.commands.length === 2, "geser beberapa objek sekaligus: satu batch, satu langkah Ctrl+Z");
+check(geometryCommand([{ id: "n_card1", from: box, to: { ...box } }]) === null, "tidak ada yang berubah: tidak ada perintah");
+check(runCommand(built, several).doc.nodes.n_card3.x === built.nodes.n_card3.x + 5 - (built.nodes.n_card3.x - box.x), "perintah hasil geometri bisa dijalankan apa adanya");
+
+// The panel's width and height: a layer that hugs or fills is as large as the browser lays it out, not as its stored size.
+const hugging = { width: 120, height: 24, sizing: { horizontal: "hug", vertical: "hug" } };
+const onCanvas = { x: 24, y: 300, width: 249.0004, height: 33.6 };
+check(same(shownSize(hugging, onCanvas), { width: 249, height: 33.6 }), "teks 'mengikuti isi': panel menulis ukuran yang terlihat di kanvas");
+check(same(shownSize({ ...hugging, sizing: { horizontal: "fixed", vertical: "fill" } }, onCanvas), { width: 120, height: 33.6 }), "sumbu 'tetap' memakai ukuran tersimpan, sumbu 'mengisi' ukuran terlihat");
+check(same(shownSize(hugging, null), { width: 120, height: 24 }), "belum terukur: ukuran tersimpan");
+
+// ---------- which layer a click on the canvas picks ----------
+
+const layer = (parent, type = "frame", locked = false) => ({ parent, type, locked });
+const tree = {
+  nodes: {
+    pg: layer(null, "page"),
+    scr: layer("pg", "screen"),
+    card: layer("scr"),
+    title: layer("card", "text"),
+    price: layer("card", "text"),
+    logo: layer("scr", "ellipse", true),
+    shut: layer("scr", "frame", true),
+    note: layer("shut", "text"),
+  },
+};
+check(clickTarget(tree, "pg", "title", [], false) === "card", "klik: lapisan tepat di dalam layar, seperti Figma");
+check(clickTarget(tree, "pg", "price", ["title"], false) === "price", "klik di samping yang dipilih: lapisan setingkat");
+check(clickTarget(tree, "pg", "title", [], true) === "title", "Ctrl+klik: lapisan terdalam");
+check(clickTarget(tree, "pg", "logo", [], false) === "scr", "klik lapisan terkunci menembus ke layar di bawahnya");
+check(clickTarget(tree, "pg", "logo", [], true) === "scr", "Ctrl+klik pun tidak memilih lapisan terkunci");
+check(clickTarget(tree, "pg", "note", [], true) === "scr", "isi bingkai terkunci ikut terkunci");
+const shutScreen = { nodes: { ...tree.nodes, scr: layer("pg", "screen", true) } };
+check(clickTarget(shutScreen, "pg", "title", [], false) === null, "layar terkunci: klik tidak memilih apa pun");
+check(same(doubleClickTarget(tree, "pg", "title", ["card"]), { id: "title", editText: true }), "klik dua kali di teks dalam bingkai terpilih: pilih dan sunting teks");
+check(same(doubleClickTarget(tree, "pg", "title", ["scr"]), { id: "card", editText: false }), "klik dua kali: turun satu tingkat");
+check(same(doubleClickTarget(tree, "pg", "note", ["scr"]), { id: "scr", editText: false }), "klik dua kali tidak masuk ke bingkai terkunci, teksnya tidak tersunting");
+check(doubleClickTarget(shutScreen, "pg", "title", []) === null, "klik dua kali di layar terkunci: tidak ada apa-apa");
+
+// ---------- the Ctrl+K palette: finding an action by typing ----------
+
+const labels = (query, entries = PALETTE) => searchPalette(entries, query).map((e) => e.label);
+check(searchPalette(PALETTE, "").length === PALETTE.length && PALETTE.length >= 15, `palet kosong menampilkan semua aksi (${PALETTE.length})`);
+check(labels("gand")[0] === "Gandakan", "mengetik awal kata: Gandakan di urutan pertama");
+check(labels("duplicate")[0] === "Gandakan", "kata kunci bahasa Inggris (duplicate) juga menemukan Gandakan");
+check(labels("auto").slice(0, 2).every((l) => /^Auto layout/.test(l)), `"auto" menemukan aksi auto layout lebih dulu (${labels("auto").slice(0, 3).join(", ")})`);
+const fixture = [
+  { id: "a", label: "Hapus", keywords: [] },
+  { id: "b", label: "Pustaka gerak", keywords: [] },
+];
+check(same(labels("pus", fixture), ["Pustaka gerak", "Hapus"]), "awal kata lebih dulu daripada potongan di tengah kata");
+check(labels("bkt").includes("Buat kotak"), "huruf berurutan yang tidak bersambung tetap menemukan aksinya (bkt → Buat kotak)");
+check(labels("zzz").length === 0, "tidak ada yang cocok: daftar kosong");
+check(PALETTE.every((e) => e.id && e.label && Array.isArray(e.keywords)) && new Set(PALETTE.map((e) => e.id)).size === PALETTE.length, "setiap aksi palet punya id unik, label, dan kata kunci");
+
+// ---------- the desain\ folder inside a website folder belongs to BWADesain, not to the website ----------
+
+const site = path.join(scratch, "situs");
+fs.mkdirSync(path.join(site, "desain", "gambar"), { recursive: true });
+fs.writeFileSync(path.join(site, "index.html"), "<h1>Halo</h1>");
+fs.writeFileSync(path.join(site, "desain", "desain.json"), JSON.stringify(createDocument("Situs")));
+fs.writeFileSync(path.join(site, "desain", "gambar", "logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+const designBefore = fs.readFileSync(path.join(site, "desain", "desain.json"), "utf8");
+check(same(listFiles(site).map((f) => f.path), ["index.html"]), "daftar berkas website tidak menyebut desain\\");
+for (const rel of ["desain/desain.json", "Desain/desain.json", "desain/gambar/logo.png", "./desain/baru.html"]) {
+  const writing = refusal(() => writeFile(site, rel, "{}"));
+  check(/BWADesain/.test(writing), `alat website tidak bisa menulis ${rel} ("${writing.slice(0, 80)}")`);
+}
+check(/BWADesain/.test(refusal(() => readFile(site, "desain/desain.json"))), "alat website tidak bisa membaca desain\\desain.json");
+check(/BWADesain/.test(refusal(() => deleteFile(site, "desain/desain.json"))), "alat website tidak bisa menghapus desain\\desain.json");
+const zipped = Object.keys(unzipSync(exportZip(site)));
+check(!zipped.some((name) => name.toLowerCase().startsWith("desain")), `ekspor zip website tanpa desain\\ (${zipped.join(", ")})`);
+const siteData = path.join(scratch, "data-situs");
+snapshot(site, siteData, "Sebelum uji");
+fs.writeFileSync(path.join(site, "baru.html"), "<p>baru</p>");
+restoreVersion(site, siteData, 1);
+check(!fs.existsSync(path.join(site, "baru.html")) && fs.readFileSync(path.join(site, "desain", "desain.json"), "utf8") === designBefore && fs.existsSync(path.join(site, "desain", "gambar", "logo.png")), "memulihkan versi website tidak menyentuh isi desain\\");
+
+// ---------- the .bwadesain file: one zip to share a design ----------
+
+const LOGO = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+const withImage = runCommand(built, create("image", "n_card1", { name: "Logo", image: { src: "gambar/logo.png", fit: "contain" } }, "n_logo")).doc;
+const packed = packDesign(withImage, { "logo.png": LOGO });
+const unpacked = unpackDesign(packed);
+check(same(unpacked.doc, withImage) && same([...unpacked.images["logo.png"]], [...LOGO]), "bungkus lalu buka .bwadesain: dokumen dan gambarnya kembali persis");
+check(JSON.parse(strFromU8(unzipSync(packed)["manifest.json"])).format === "bwadesain", "berkas .bwadesain punya manifest dengan format bwadesain");
+const zipOf = (entries) => zipSync(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
+const manifest = JSON.stringify({ format: "bwadesain", version: 1 });
+const good = JSON.stringify(withImage);
+const bundleRefusals = {
+  "bukan zip": () => unpackDesign(strToU8("halo")),
+  "tanpa manifest": () => unpackDesign(zipOf({ "desain.json": good, "gambar/logo.png": LOGO })),
+  "format lain": () => unpackDesign(zipOf({ "manifest.json": JSON.stringify({ format: "figma" }), "desain.json": good })),
+  "tanpa desain.json": () => unpackDesign(zipOf({ "manifest.json": manifest })),
+  "desain.json bukan JSON": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": "{rusak" })),
+  "dokumen tidak sah": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": JSON.stringify({ ...withImage, version: 9 }) })),
+  "jalur keluar folder": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": good, "gambar/logo.png": LOGO, "gambar/../../luar.png": LOGO })),
+  "berkas asing": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": good, "gambar/logo.png": LOGO, "skrip.js": "alert(1)" })),
+  "gambar palsu": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": good, "gambar/logo.png": "bukan gambar" })),
+  "gambar yang dirujuk tidak ada": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": good })),
+  "bom zip": () => unpackDesign(zipOf({ "manifest.json": manifest, "desain.json": " ".repeat(60 * 1024 * 1024) })),
+};
+for (const [what, run] of Object.entries(bundleRefusals)) {
+  const message = refusal(run);
+  check(message !== "" && !/TypeError|Cannot read|invalid zip data/i.test(message), `.bwadesain ditolak: ${what}${message ? ` ("${message.slice(0, 90)}")` : ""}`);
+}
+
 // ---------- speed: a design of 20,000 objects ----------
 
 /** 100 screens of 199 frames each, built directly (20,000 commands one by one would test the builder, not the commands). */
@@ -266,6 +479,138 @@ const bigHistory = createHistory(big);
 for (let i = 0; i < 20; i++) bigHistory.run(update(`n_s${i}c1`, { width: 150 + i }));
 speeds["Ctrl+Z"] = timed(20, () => bigHistory.undo() || bigHistory.redo());
 for (const [what, ms] of Object.entries(speeds)) check(ms < 16, `${what} pada ${count} objek: ${ms.toFixed(2)} ms per perintah (batas 16 ms)`);
+
+// ---------- the design inside BWA (the part behind the window, on this computer): folders, saving, versions ----------
+
+const serverData = path.join(scratch, "server-data");
+const serverDocs = path.join(scratch, "Documents");
+const PORT = Number(process.env.DESIGN_TEST_PORT || 3917);
+const base = `http://127.0.0.1:${PORT}`;
+
+/** Starts a private BWA server on the throwaway folders, runs `body`, and stops it. Called twice to test restarting. */
+async function withServer(body) {
+  const { spawn } = await import("node:child_process");
+  const server = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
+    cwd: path.resolve(import.meta.dirname, ".."),
+    env: { ...process.env, PORT: String(PORT), BWA_DATA_DIR: serverData, BWA_DOCUMENTS_DIR: serverDocs, BWA_DESIGN_SAVE_MS: "300" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let log = "";
+  let stopping = false;
+  server.stdout.on("data", (d) => (log += d));
+  server.stderr.on("data", (d) => (log += d));
+  server.once("exit", (code) => {
+    if (!stopping) console.log(`\n✗ server BWA berhenti sendiri (kode ${code}). Log terakhir:\n${log.slice(-3000)}`);
+  });
+  try {
+    for (let i = 0; ; i++) {
+      try {
+        if ((await api("GET", "/health")).ok) break;
+      } catch {}
+      if (i > 80) throw new Error(`BWA server tidak menyala:\n${log}`);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    await body();
+  } finally {
+    stopping = true;
+    server.kill();
+    await new Promise((r) => (server.exitCode !== null ? r() : server.once("exit", r)));
+  }
+}
+const api = async (method, p, payload) => {
+  const res = await fetch(`${base}/api${p}`, { method, headers: { "Content-Type": "application/json" }, body: payload === undefined ? undefined : JSON.stringify(payload) });
+  const json = await res.json().catch(() => ({}));
+  return res.ok ? json : { ...json, status: res.status };
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const onDisk = (folder) => JSON.parse(fs.readFileSync(path.join(folder, "desain.json"), "utf8"));
+const ids = {};
+
+await withServer(async () => {
+  // Folders per path: the app path, a website project, and a design on its own.
+  const app = await api("POST", "/projects", { prompt: "Aplikasi kasir kantin" });
+  ids.app = app.id;
+  const appDesign = await api("POST", `/projects/${app.id}/design`, { kind: "app" });
+  check(path.resolve(appDesign.design?.folder ?? "") === path.join(serverDocs, "BWA", "Aplikasi kasir kantin", "desain"), `jalur Aplikasi: desain di Documents\\BWA\\<nama>\\desain (${appDesign.design?.folder})`);
+  check(fs.existsSync(path.join(appDesign.design.folder, "desain.json")) && fs.existsSync(path.join(appDesign.design.folder, "gambar")) && refusal(() => validateDocument(onDisk(appDesign.design.folder))) === "", "desain.json yang sah dan folder gambar dibuat");
+  check((await api("POST", `/projects/${app.id}/design`, { kind: "app" })).design?.folder === appDesign.design.folder, "membuat desain dua kali tetap memakai folder yang sama");
+
+  const web = await api("POST", "/projects", { prompt: "Website kafe" });
+  check((await api("POST", `/projects/${web.id}/design`, { kind: "website" })).status === 409, "desain jalur Website sebelum websitenya ada: 409");
+  const site = await api("POST", `/projects/${web.id}/website`);
+  const webDesign = await api("POST", `/projects/${web.id}/design`, { kind: "website" });
+  check(path.resolve(webDesign.design?.folder ?? "") === path.join(site.website.folder, "desain"), "jalur Website: desain di dalam folder website, di desain\\");
+  const preview = await new Promise((resolve) => {
+    const u = new URL(site.previewUrl);
+    import("node:http").then(({ default: http }) =>
+      http.get({ host: "127.0.0.1", port: u.port, path: "/desain/desain.json", headers: { Host: u.host } }, (res) => resolve(res.statusCode)).on("error", () => resolve(0)),
+    );
+  });
+  check(preview === 404, `pratinjau website tidak menyajikan desain\\desain.json (${preview})`);
+
+  const solo = await api("POST", "/projects", { prompt: "Desain aplikasi absensi" });
+  ids.solo = solo.id;
+  const soloDesign = await api("POST", `/projects/${solo.id}/design`, { kind: "solo" });
+  check(path.resolve(soloDesign.design?.folder ?? "") === path.join(serverDocs, "BWA", "Desain", "Desain aplikasi absensi", "desain"), "desain saja: di Documents\\BWA\\Desain\\<nama>\\desain");
+
+  // Commands from the canvas, Ctrl+Z labels, and saving a moment after the last change.
+  const page = appDesign.doc.pages[0];
+  const added = await api("POST", `/projects/${app.id}/design/commands`, { commands: [{ name: "node.create", params: { type: "screen", parent: page, id: "n_kasir", props: { name: "Kasir" } } }] });
+  check(added.doc?.nodes?.n_kasir?.name === "Kasir" && added.canUndo === true && added.undoLabel === "Buat objek", "perintah dari kanvas: layar dibuat, Ctrl+Z tersedia dengan labelnya");
+  check(!onDisk(appDesign.design.folder).nodes.n_kasir, "belum langsung ditulis ke disk (menunggu diam sebentar)");
+  await wait(700);
+  check(!!onDisk(appDesign.design.folder).nodes.n_kasir, "sesaat setelah diam, desain tersimpan ke desain.json");
+  const bad = await api("POST", `/projects/${app.id}/design/commands`, { commands: [{ name: "node.update", params: { id: "n_kasir", props: { width: -1 } } }] });
+  check(bad.status === 422 && /width/.test(bad.error), `perintah yang salah ditolak (422) dengan pesannya ("${bad.error}")`);
+  const undone = await api("POST", `/projects/${app.id}/design/undo`);
+  check(!undone.doc?.nodes?.n_kasir && undone.canRedo === true, "Ctrl+Z lewat API membatalkan layar itu");
+  const redone = await api("POST", `/projects/${app.id}/design/redo`);
+  check(!!redone.doc?.nodes?.n_kasir, "Ctrl+Y lewat API mengembalikannya dengan id yang sama");
+
+  // The AI's commands: applied, and the user's Ctrl+Z history starts over.
+  const byAi = await api("POST", `/agent/projects/${app.id}/design/commands`, { agent: "claude-code", commands: [{ name: "node.update", params: { id: "n_kasir", props: { name: "Kasir (AI)" } } }] });
+  const afterAi = await api("GET", `/projects/${app.id}/design`);
+  check(byAi.ok === true && afterAi.doc.nodes.n_kasir.name === "Kasir (AI)" && afterAi.canUndo === false, "perintah AI diterapkan, dan riwayat Ctrl+Z pengguna dimulai ulang");
+
+  // Versions: a copy now, a change, then back to the copy (what was there is kept first).
+  const saved = await api("POST", `/projects/${app.id}/design/versions`, { label: "Sebelum uji" });
+  check(saved.design?.versions?.length === 1 && saved.design.versions[0].label === "Sebelum uji", "versi desain disimpan dengan labelnya");
+  await api("POST", `/projects/${app.id}/design/commands`, { commands: [{ name: "node.delete", params: { id: "n_kasir" } }] });
+  const restored = await api("POST", `/projects/${app.id}/design/versions/1/restore`);
+  check(!!restored.doc?.nodes?.n_kasir && restored.design.versions.length === 2 && restored.canUndo === false, "pulihkan versi 1: layar kembali, keadaan sebelumnya disimpan sebagai versi baru");
+
+  // Export and import .bwadesain.
+  const exported = await fetch(`${base}/api/projects/${app.id}/design/export.bwadesain`);
+  const exportedDoc = exported.ok ? unpackDesign(new Uint8Array(await exported.arrayBuffer())).doc : null;
+  check(exported.ok && /bwadesain/.test(exported.headers.get("content-disposition") ?? "") && same(exportedDoc, restored.doc), "ekspor .bwadesain berisi desain yang sama");
+  const imported = await api("POST", "/designs/import", { name: "Kasir kantin.bwadesain", data: Buffer.from(packDesign(restored.doc, {})).toString("base64") });
+  ids.imported = imported.id;
+  const importedView = imported.id ? await api("GET", `/projects/${imported.id}/design`) : {};
+  check(importedView.design?.kind === "solo" && same(importedView.doc, restored.doc), "impor .bwadesain membuat proyek desain baru dengan isi yang sama");
+  check((await api("POST", "/designs/import", { name: "rusak.bwadesain", data: Buffer.from("halo").toString("base64") })).status === 415, "impor berkas yang bukan .bwadesain: 415");
+
+  // Pictures for the canvas: uploaded into desain\gambar\ and served back to the screen.
+  const picture = await api("POST", `/projects/${app.id}/design/images`, { name: "Logo Kantin.PNG", data: Buffer.from(LOGO).toString("base64") });
+  check(/^gambar\/[\w.-]+\.png$/.test(picture.src ?? "") && fs.existsSync(path.join(appDesign.design.folder, picture.src)), `unggah gambar desain: tersimpan di desain\\gambar dengan nama aman (${picture.src})`);
+  const again2 = await api("POST", `/projects/${app.id}/design/images`, { name: "Logo Kantin.PNG", data: Buffer.from(LOGO).toString("base64") });
+  check(again2.src && again2.src !== picture.src, "nama gambar yang sama tidak menimpa gambar lama");
+  const served = await fetch(`${base}/api/projects/${app.id}/design/${picture.src}`);
+  check(served.ok && served.headers.get("content-type") === "image/png" && same([...new Uint8Array(await served.arrayBuffer())], [...LOGO]), "gambar desain disajikan kembali ke kanvas apa adanya");
+  check((await api("POST", `/projects/${app.id}/design/images`, { name: "palsu.png", data: Buffer.from("bukan gambar").toString("base64") })).status === 415, "unggah berkas yang bukan gambar: 415");
+  const sneaky = await fetch(`${base}/api/projects/${app.id}/design/gambar/..%2Fdesain.json`);
+  check(sneaky.status === 404 || sneaky.status === 400, `jalur yang keluar dari folder gambar tidak disajikan (${sneaky.status})`);
+});
+
+// After BWA restarts, the design is read back from desain.json; deleting the project cleans BWA's own copies.
+await withServer(async () => {
+  const again = await api("GET", `/projects/${ids.app}/design`);
+  check(again.doc?.nodes?.n_kasir?.name === "Kasir (AI)", "setelah BWA dinyalakan ulang, desain terbaca kembali dari disk");
+  const versionsDir = path.join(serverData, "designs", ids.app);
+  const hadCopies = fs.existsSync(versionsDir);
+  await api("DELETE", `/projects/${ids.app}`);
+  check(hadCopies && !fs.existsSync(versionsDir), "hapus proyek: salinan versi desain di folder data BWA ikut dihapus");
+  check(fs.existsSync(path.join(serverDocs, "BWA", "Aplikasi kasir kantin", "desain", "desain.json")), "hapus proyek: folder desain di Documents tetap ada (berkas milik pengguna)");
+});
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);

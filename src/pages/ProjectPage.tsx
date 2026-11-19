@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { ChevronLeft, Paperclip } from "lucide-react";
 import type { Project, Stage } from "../../shared/types";
 import { AgentRunOverlay, useAgentRun } from "../components/AgentRun";
@@ -12,6 +12,9 @@ import { PrdStage } from "./PrdStage";
 import { TasksStage } from "./TasksStage";
 import { TopologyStage } from "./TopologyStage";
 import { WebsiteStage } from "./WebsiteStage";
+
+/** Loaded on its own: it brings Lucide's whole icon set for icon layers, which no other screen needs. */
+const DesignStage = lazy(() => import("../design/DesignStage"));
 
 export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) {
   const { project, setProject, error, remote } = useProject(id);
@@ -39,12 +42,22 @@ export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) 
   const available: Record<Stage, boolean> = {
     idea: true,
     topology: !!project.topology,
+    design: !!project.design,
     tasks: project.tasks.length > 0,
     prd: !!project.prd,
     website: !!project.website,
   };
   const wanted = stage ?? project.stage;
   const shown: Stage = available[wanted] ? wanted : available[project.stage] ? project.stage : "idea";
+
+  // BWADesain takes the whole window, like Figma: its own top bar instead of BWA's floating one.
+  if (shown === "design") {
+    return (
+      <Suspense fallback={<div className="design-shell items-center justify-center text-steel">Memuat BWADesain…</div>}>
+        <DesignStage project={project} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col pt-[78px]">
@@ -89,17 +102,20 @@ function ProjectBar({
       {label}
     </>
   );
-  const items = useMemo<CapsuleItem[]>(
-    () => [
+  const items = useMemo<CapsuleItem[]>(() => {
+    // Desain is a step only for projects that have a design (an optional step before building), so the others keep
+    // their three numbered steps.
+    const design = available.design;
+    return [
       { key: "idea", label: step(1, "Ide"), href: projectHref(project.id, "idea") },
       { key: "topology", label: step(2, "Topologi"), href: projectHref(project.id, "topology"), enabled: available.topology },
-      { key: "tasks", label: step(3, "Task"), href: projectHref(project.id, "tasks"), enabled: available.tasks },
-      // Step 3 forks: build with an assistant, write a PRD to share, or make a website.
+      ...(design ? [{ key: "design" as Stage, label: step(3, "Desain"), href: projectHref(project.id, "design") }] : []),
+      { key: "tasks", label: step(design ? 4 : 3, "Task"), href: projectHref(project.id, "tasks"), enabled: available.tasks },
+      // The last step forks: build with an assistant, write a PRD to share, or make a website.
       { key: "prd", label: "PRD", href: projectHref(project.id, "prd"), enabled: available.prd, before: or },
       { key: "website", label: "Website", href: projectHref(project.id, "website"), enabled: available.website, before: or },
-    ],
-    [project.id, available.topology, available.tasks, available.prd, available.website],
-  );
+    ];
+  }, [project.id, available.topology, available.design, available.tasks, available.prd, available.website]);
   return (
     <TopBar
       left={

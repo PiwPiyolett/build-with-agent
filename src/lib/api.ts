@@ -1,5 +1,8 @@
+import type { Command } from "../../shared/design/commands";
 import type {
   AgentConnection,
+  DesignKind,
+  DesignView,
   AgentEvent,
   BrainWorker,
   PrdDoc,
@@ -168,6 +171,15 @@ export const api = {
   /** A picture dropped on the Website screen, as base64: BWA's API only takes JSON. */
   uploadWebsiteAsset: (id: string, body: { name: string; data: string }) =>
     request<WebsiteView & { file: WebsiteFile }>("POST", `/projects/${id}/website/assets`, body),
+
+  // ---------- BWADesain ----------
+  design: (id: string) => request<DesignView>("GET", `/projects/${id}/design`),
+  createDesign: (id: string, kind: DesignKind) => request<DesignView>("POST", `/projects/${id}/design`, { kind }),
+  /** one request is one Ctrl+Z step */
+  designCommands: (id: string, commands: Command[]) => request<DesignView>("POST", `/projects/${id}/design/commands`, { commands }),
+  designUndo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/undo`),
+  designRedo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/redo`),
+  addDesignImage: (id: string, body: { name: string; data: string }) => request<{ src: string }>("POST", `/projects/${id}/design/images`, body),
 
   // ---------- reference documents (imported PRDs, briefs and pictures) ----------
   /** One file as base64. A taken name is refused (409, data.code "name-taken") unless conflict says what to do. */

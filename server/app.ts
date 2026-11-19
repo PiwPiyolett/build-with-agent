@@ -41,6 +41,7 @@ import { HttpError, isRecord, pick, str, strList } from "./util.ts";
 import { startPreview } from "./website/preview.ts";
 import * as website from "./website/site.ts";
 import * as references from "./references/store.ts";
+import * as design from "./design/store.ts";
 
 const PORT = Number(process.env.PORT || 3900);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -334,7 +335,7 @@ app.patch("/api/projects/:id", async (c) => {
   const project = mutateProject(c.req.param("id"), sourceOf(c), (p) => {
     if (body.name !== undefined) p.name = str(body.name, 80) || p.name;
     if (body.prompt !== undefined) p.prompt = str(body.prompt, 4000) || p.prompt;
-    if (body.stage !== undefined) p.stage = pick(body.stage, ["idea", "topology", "tasks", "prd", "website"] as const, p.stage);
+    if (body.stage !== undefined) p.stage = pick(body.stage, ["idea", "topology", "design", "tasks", "prd", "website"] as const, p.stage);
     if (body.idea !== undefined && body.idea !== null) p.idea = ideaAgent.normalizeExploration(body.idea, p.prompt);
     if (body.selections !== undefined) p.selections = normalizeSelections(body.selections, p);
     if (body.brief !== undefined && body.brief !== null) p.brief = ideaAgent.normalizeBrief(body.brief, p.brief?.name ?? p.name);
@@ -347,6 +348,7 @@ app.delete("/api/projects/:id", (c) => {
   deleteProject(c.req.param("id"));
   website.removeWebsiteData(c.req.param("id"));
   references.removeReferenceData(c.req.param("id"));
+  design.removeDesignData(c.req.param("id"));
   return c.json({ ok: true });
 });
 
@@ -588,6 +590,42 @@ app.delete("/api/projects/:id/website/revisions/:revisionId", (c) =>
 );
 
 // ---------- reference documents (imported PRDs, briefs and pictures) ----------
+
+// ---------- BWADesain: the design, held here so the canvas and the AI share one document ----------
+
+/** { kind: "website" | "app" | "solo" }: makes the design (or returns the one there is). */
+app.post("/api/projects/:id/design", async (c) => c.json(design.createDesign(c.req.param("id"), (await readBody(c)).kind, sourceOf(c))));
+app.get("/api/projects/:id/design", (c) => c.json(design.designView(c.req.param("id"))));
+/** { commands: [...] }: from the canvas or the palette; one request is one Ctrl+Z step. */
+app.post("/api/projects/:id/design/commands", async (c) => c.json(design.userCommands(c.req.param("id"), (await readBody(c)).commands)));
+app.post("/api/projects/:id/design/undo", (c) => c.json(design.undoDesign(c.req.param("id"))));
+app.post("/api/projects/:id/design/redo", (c) => c.json(design.undoDesign(c.req.param("id"), true)));
+app.post("/api/projects/:id/design/versions", async (c) =>
+  c.json(design.saveDesignVersion(c.req.param("id"), (await readBody(c)).label, sourceOf(c))),
+);
+app.post("/api/projects/:id/design/versions/:n/restore", (c) =>
+  c.json(design.restoreDesign(c.req.param("id"), Number(c.req.param("n")), sourceOf(c))),
+);
+app.get("/api/projects/:id/design/export.bwadesain", (c) => {
+  const { name, bytes } = design.exportDesign(c.req.param("id"));
+  // ASCII for old clients, and the real name (any language) for the rest, as the website zip does.
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return new Response(bytes as unknown as BodyInit, {
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    },
+  });
+});
+/** { name, data }: a picture for the canvas, as base64; answers the src an image node uses (gambar/<name>). */
+app.post("/api/projects/:id/design/images", async (c) => c.json(design.addDesignImage(c.req.param("id"), await readBody(c))));
+app.get("/api/projects/:id/design/gambar/:name", (c) => {
+  const { bytes, type } = design.readDesignImage(c.req.param("id"), c.req.param("name"));
+  return new Response(bytes as unknown as BodyInit, { headers: { "Content-Type": type, "Cache-Control": "no-cache" } });
+});
+
+/** { name, data }: a .bwadesain as base64 becomes a new design-only project. */
+app.post("/api/designs/import", async (c) => c.json(design.importDesign(await readBody(c), sourceOf(c))));
 
 app.get("/api/projects/:id/references", (c) => c.json(references.listReferences(c.req.param("id"))));
 
@@ -958,6 +996,12 @@ app.post("/api/agent/projects/:id/website/photos/use", async (c) => {
 });
 
 /** get_reference_doc: one part of an imported document's text (?part=1 by default). */
+/** design_run_command: the AI's commands, applied as one; the user's Ctrl+Z history starts over. */
+app.post("/api/agent/projects/:id/design/commands", async (c) => {
+  design.agentCommands(c.req.param("id"), (await readBody(c)).commands);
+  return c.json({ ok: true });
+});
+
 app.get("/api/agent/projects/:id/references/:refId/text", (c) => {
   const part = Number(c.req.query("part") ?? 1);
   return c.json({ markdown: references.referencePart(c.req.param("id"), c.req.param("refId"), part) });

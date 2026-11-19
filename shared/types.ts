@@ -1,6 +1,6 @@
 // Shared data model used by the server, the web UI, and (as JSON) the agent bridge.
 
-export type Stage = "idea" | "topology" | "tasks" | "prd" | "website";
+export type Stage = "idea" | "topology" | "design" | "tasks" | "prd" | "website";
 
 // ---------- Agent 1: idea exploration ----------
 
@@ -286,6 +286,36 @@ export interface ReferenceDoc {
   caption: string;
 }
 
+// ---------- BWADesain ----------
+
+/** Which path the design belongs to: inside the website folder, the app path's folder, or a design on its own. */
+export type DesignKind = "website" | "app" | "solo";
+
+export interface DesignVersion {
+  n: number;
+  at: string;
+  label: string;
+}
+
+export interface DesignState {
+  /** the desain folder itself (desain.json and gambar/), e.g. C:\Users\…\Documents\BWA\Kasir\desain */
+  folder: string;
+  kind: DesignKind;
+  createdAt: string;
+  /** copies in BWA's data folder, oldest first; at most 20 */
+  versions: DesignVersion[];
+}
+
+/** What the design screen gets from BWA: the design, its document, and what Ctrl+Z and Ctrl+Y would do. */
+export interface DesignView {
+  design: DesignState;
+  doc: import("./design/model.ts").DesignDocument;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string;
+  redoLabel: string;
+}
+
 /** The six things a PRD or brief should say, checked by the import assessor. */
 export type ChecklistKey = "problem" | "users" | "features" | "screens" | "tech" | "constraints";
 
@@ -330,6 +360,8 @@ export interface Project {
   references: ReferenceDoc[];
   /** how complete the imported documents are and where to start; null until they are assessed */
   assessment: ImportAssessment | null;
+  /** the BWADesain design of this project; null until one is made */
+  design: DesignState | null;
   activity: ActivityEntry[];
 }
 

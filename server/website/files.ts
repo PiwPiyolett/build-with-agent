@@ -52,6 +52,12 @@ const FORBIDDEN_CHAR = /[<>:"|?*\u0000-\u001f]/;
  * Turns what the AI sent into a clean relative path ("css/gaya.css"), or refuses it.
  * Backslashes and "./" are tidied; anything that could point outside the folder or hit a Windows quirk is a 400.
  */
+/**
+ * BWADesain keeps its design in this folder inside a website folder (desain.json, gambar/). It is not part of the
+ * website: never listed, served, exported, copied into website versions, or touched by the website_* tools.
+ */
+export const DESIGN_FOLDER = "desain";
+
 export function cleanPath(raw: unknown): string {
   const rel = typeof raw === "string" ? raw.trim().replace(/\\/g, "/") : "";
   const refuse = (why: string) => {
@@ -61,6 +67,9 @@ export function cleanPath(raw: unknown): string {
   if (rel.startsWith("/")) refuse("jalur absolut tidak boleh");
   if (/^[a-z]:/i.test(rel)) refuse("huruf drive tidak boleh");
   const parts = rel.split("/").filter((part) => part !== "" && part !== ".");
+  if (parts[0] && parts[0].toLowerCase() === DESIGN_FOLDER) {
+    throw new HttpError(403, `Jalur "${String(raw)}" ditolak: folder ${DESIGN_FOLDER}/ milik BWADesain dan tidak bisa disentuh alat website.`);
+  }
   for (const part of parts) {
     if (part === "..") refuse('".." tidak boleh');
     if (part.startsWith(".")) refuse("berkas dan folder tersembunyi tidak boleh");
@@ -147,6 +156,7 @@ export function listFiles(root: string): SiteFile[] {
   const walk = (dir: string, prefix: string) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith(".")) continue;
+      if (!prefix && entry.name.toLowerCase() === DESIGN_FOLDER) continue;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         walk(path.join(dir, entry.name), rel);
