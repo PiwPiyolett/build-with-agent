@@ -1,7 +1,7 @@
 // A design node as CSS: how the canvas draws it, and (stage D-7) how the design becomes a website. Auto layout is
 // flexbox, hug and fill are fit-content and flex, strokes sit inside like Figma's (an inset shadow, so the size stays),
 // and the last fill is on top.
-import type { DesignNode } from "./model.ts";
+import type { DesignDocument, DesignNode, FontValue } from "./model.ts";
 
 /** CSS properties in React's camelCase, every value a string. */
 export type Style = Record<string, string>;
@@ -24,6 +24,46 @@ const FALLBACK_FONTS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif
 export interface StyleOptions {
   /** where a picture's src (e.g. gambar/kue.png) is served from on this screen */
   assetUrl?: (src: string) => string;
+}
+
+/** The CSS custom property that holds a variable's value (a font has one per part: --v-id-size, ...). */
+const varName = (id: string, part = "") => `--v-${id}${part ? `-${part}` : ""}`;
+/** A value that follows a variable when the property is tied to one, with the layer's own value as the fallback. */
+const tied = (node: DesignNode, path: string, own: string, part = "") => {
+  const id = node.bindings?.[path];
+  return id ? `var(${varName(id, part)}, ${own})` : own;
+};
+/** A colour, tied or not; a tied colour with an opacity is mixed with transparency so the variable still applies. */
+const paint = (node: DesignNode, path: string, hex: string, opacity = 1) => {
+  const id = node.bindings?.[path];
+  if (!id) return cssColor(hex, opacity);
+  const own = `var(${varName(id)}, ${cssColor(hex)})`;
+  return opacity >= 1 ? own : `color-mix(in srgb, ${own} ${Math.round(opacity * 100)}%, transparent)`;
+};
+
+/**
+ * Every variable's value in one mode, as CSS custom properties. The canvas sets the first mode on the whole design
+ * and a screen's own mode on that screen; every layer inside reads them through var(). A value a mode lacks is the
+ * first mode's.
+ */
+export function variableStyle(doc: Pick<DesignDocument, "modes" | "variables">, modeId?: string): Style {
+  const first = doc.modes[0]?.id ?? "";
+  const style: Style = {};
+  for (const v of Object.values(doc.variables)) {
+    const value = v.values[modeId ?? first] ?? v.values[first];
+    if (value === undefined) continue;
+    if (v.kind === "color") style[varName(v.id)] = String(value);
+    else if (v.kind === "number") style[varName(v.id)] = px(value as number);
+    else {
+      const f = value as FontValue;
+      style[varName(v.id, "family")] = `"${f.fontFamily}"`;
+      style[varName(v.id, "size")] = px(f.fontSize);
+      style[varName(v.id, "weight")] = String(f.fontWeight);
+      style[varName(v.id, "line")] = String(f.lineHeight);
+      style[varName(v.id, "spacing")] = px(f.letterSpacing);
+    }
+  }
+  return style;
 }
 
 export function nodeStyle(node: DesignNode, parent: DesignNode | null, opts: StyleOptions = {}): Style {
@@ -69,8 +109,8 @@ export function nodeStyle(node: DesignNode, parent: DesignNode | null, opts: Sty
     const l = node.layout;
     style.display = "flex";
     style.flexDirection = l.mode;
-    style.gap = px(l.gap);
-    style.padding = l.padding.map(px).join(" ");
+    style.gap = tied(node, "layout.gap", px(l.gap));
+    style.padding = tied(node, "layout.padding", l.padding.map(px).join(" "));
     style.alignItems = ALIGN[l.align];
     style.justifyContent = JUSTIFY[l.justify];
     if (l.wrap) style.flexWrap = "wrap";
@@ -79,29 +119,31 @@ export function nodeStyle(node: DesignNode, parent: DesignNode | null, opts: Sty
 
   // Paint: fills (last on top), strokes inside, shadows, corners, opacity.
   if (node.type !== "text" && node.fills.length) {
-    const layers = [...node.fills].reverse().map((f) => cssColor(f.color, f.opacity));
+    const layers = node.fills.map((f, i) => paint(node, `fills.${i}`, f.color, f.opacity)).reverse();
     if (layers.length === 1) style.backgroundColor = layers[0];
     else style.backgroundImage = layers.map((c) => `linear-gradient(${c}, ${c})`).join(", ");
   }
   const shadows = [
-    ...node.strokes.filter((s) => s.width > 0).map((s) => `inset 0 0 0 ${px(s.width)} ${cssColor(s.color)}`),
+    ...node.strokes.flatMap((s, i) => (s.width > 0 ? [`inset 0 0 0 ${px(s.width)} ${paint(node, `strokes.${i}`, s.color)}`] : [])),
     ...node.shadows.map((s) => `${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread)} ${cssColor(s.color)}`),
   ];
   if (shadows.length) style.boxShadow = shadows.join(", ");
   if (node.type === "ellipse") style.borderRadius = "50%";
+  else if (node.bindings?.radius) style.borderRadius = tied(node, "radius", Array.isArray(node.radius) ? node.radius.map(px).join(" ") : px(node.radius));
   else if (Array.isArray(node.radius)) style.borderRadius = node.radius.map(px).join(" ");
   else if (node.radius) style.borderRadius = px(node.radius);
   if (node.opacity < 1) style.opacity = String(node.opacity);
 
   if (node.type === "text" && node.text) {
     const t = node.text;
-    style.fontFamily = `"${t.fontFamily}", ${FALLBACK_FONTS}`;
-    style.fontSize = px(t.fontSize);
-    style.fontWeight = String(t.fontWeight);
-    style.lineHeight = String(t.lineHeight);
-    style.letterSpacing = px(t.letterSpacing);
+    const font = (part: string, own: string) => tied(node, "text.font", own, part);
+    style.fontFamily = `${font("family", `"${t.fontFamily}"`)}, ${FALLBACK_FONTS}`;
+    style.fontSize = font("size", px(t.fontSize));
+    style.fontWeight = font("weight", String(t.fontWeight));
+    style.lineHeight = font("line", String(t.lineHeight));
+    style.letterSpacing = font("spacing", px(t.letterSpacing));
     style.textAlign = t.align;
-    style.color = cssColor(t.color);
+    style.color = paint(node, "text.color", t.color);
     style.whiteSpace = node.sizing.horizontal === "hug" ? "pre" : "pre-wrap";
     style.overflowWrap = "break-word";
   }

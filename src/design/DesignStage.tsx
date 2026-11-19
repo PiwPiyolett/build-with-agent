@@ -18,7 +18,7 @@ import {
   Type,
   Undo2,
 } from "lucide-react";
-import type { Command, DesignDocument } from "../../shared/design/index";
+import { inCopy, isMainComponent, newNodeId, type Command, type DesignDocument } from "../../shared/design/index";
 import type { DesignView, Project } from "../../shared/types";
 import { useToast } from "../components/ui";
 import { api, CLIENT_ID } from "../lib/api";
@@ -26,9 +26,10 @@ import { cx, downloadBlob, toBase64 } from "../lib/format";
 import { projectHref } from "../lib/router";
 import { Canvas, type Tool } from "./Canvas";
 import { geometryCommand, moveRect } from "./geometry";
-import { LayersPanel } from "./LayersPanel";
+import { LayersPanel, type LeftTab } from "./LayersPanel";
 import { PaletteDialog } from "./PaletteDialog";
 import { PropertiesPanel } from "./PropertiesPanel";
+import { VariablesDialog } from "./VariablesDialog";
 import { fitTo, zoomAt, type Point, type Rect, type Viewport } from "./viewport";
 
 const TOOLS: { tool: Tool; label: string; key?: string; Icon: typeof Square }[] = [
@@ -74,6 +75,8 @@ export default function DesignStage({ project }: { project: Project }) {
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 });
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [palette, setPalette] = useState(false);
+  const [leftTab, setLeftTab] = useState<LeftTab>("layers");
+  const [variablesOpen, setVariablesOpen] = useState(false);
   const [editingText, setEditingText] = useState<string | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const fitted = useRef(false);
@@ -145,6 +148,93 @@ export default function DesignStage({ project }: { project: Project }) {
     return at;
   };
 
+  /** Shows a layer on its own page, selected and in view (the main component of a copy, say). */
+  const goTo = (nodeId: string) => {
+    if (!doc) return;
+    let page = nodeId;
+    while (doc.nodes[page]?.parent) page = doc.nodes[page].parent as string;
+    let top = nodeId;
+    while (doc.nodes[top]?.parent && doc.nodes[top].parent !== page) top = doc.nodes[top].parent as string;
+    const n = doc.nodes[top];
+    setPageId(page);
+    setSelection([nodeId]);
+    setLeftTab("layers");
+    if (n) setViewport(fitTo({ x: n.x, y: n.y, width: n.width, height: n.height }, size, 96));
+  };
+
+  /** The screen or frame a new copy goes into: the selection's, never a copy or a variant set. */
+  const holderForCopy = (): string | null => {
+    if (!doc) return null;
+    for (let at: string | null = selection[0] ?? null; at; at = doc.nodes[at]?.parent ?? null) {
+      const n = doc.nodes[at];
+      if (n && ["screen", "frame", "component"].includes(n.type) && !inCopy(n)) return at;
+    }
+    return null;
+  };
+
+  /** Places a copy of a component (from the Aset tab) in the selected screen or frame, and selects it. */
+  const placeCopy = async (componentId: string) => {
+    if (!doc) return;
+    const holder = holderForCopy();
+    const component = doc.nodes[componentId];
+    if (!holder || !component) {
+      toast("Pilih dulu layar atau bingkai tujuannya, lalu klik komponennya.", "error");
+      return;
+    }
+    const box = doc.nodes[holder];
+    const copyId = newNodeId(doc.nodes);
+    // A component that fills its auto layout row has no size of its own (only a leftover number): outside auto
+    // layout the copy takes the size the component shows on the canvas, fixed on that axis.
+    const sized: Record<string, unknown> = {};
+    const shown = document.querySelector(`[data-node="${componentId}"]`)?.getBoundingClientRect();
+    if (!box.layout && shown) {
+      const sizing = { ...component.sizing };
+      if (sizing.horizontal === "fill") (sized.width = Math.round(shown.width / viewport.zoom)), (sizing.horizontal = "fixed");
+      if (sizing.vertical === "fill") (sized.height = Math.round(shown.height / viewport.zoom)), (sizing.vertical = "fixed");
+      if (Object.keys(sized).length) sized.sizing = sizing;
+    }
+    const width = (sized.width as number | undefined) ?? component.width;
+    const height = (sized.height as number | undefined) ?? component.height;
+    const at = box.layout ? {} : { x: Math.max(0, Math.round((box.width - width) / 2)), y: Math.max(0, Math.round((box.height - height) / 2)) };
+    if (await run([{ name: "node.create", params: { type: "instance", parent: holder, id: copyId, props: { componentId, ...sized, ...at } } }])) setSelection([copyId]);
+  };
+
+  /**
+   * Ctrl+Alt+K: a frame becomes a component; other objects (or several) are wrapped in a new component around them,
+   * as Figma does, in one Ctrl+Z step.
+   */
+  const makeComponent = async () => {
+    if (!doc) return;
+    const picked = selection.map((s) => doc.nodes[s]).filter(Boolean);
+    if (!picked.length) return toast("Pilih bingkai atau objek yang mau dijadikan komponen.", "error");
+    if (picked.length === 1 && picked[0].type === "frame") {
+      // A frame that hugs or fills has only a leftover stored size; the size it shows becomes the component's own, so
+      // its copies (and a copy that is reset) look the same as the component.
+      const f = picked[0];
+      const shown = f.sizing.horizontal !== "fixed" || f.sizing.vertical !== "fixed" ? document.querySelector(`[data-node="${f.id}"]`)?.getBoundingClientRect() : null;
+      const seen = shown ? { width: Math.round(shown.width / viewport.zoom), height: Math.round(shown.height / viewport.zoom) } : null;
+      const refresh = seen && (seen.width !== f.width || seen.height !== f.height) ? [{ name: "node.update", params: { id: f.id, props: seen } }] : [];
+      return void run([...refresh, { name: "node.convert", params: { id: f.id, to: "component" } }]);
+    }
+    const parent = doc.nodes[picked[0].parent ?? ""];
+    if (!parent || picked.some((n) => n.parent !== parent.id) || parent.layout || picked.some((n) => inCopy(n) || n.type === "screen")) {
+      return toast("Pilih satu bingkai, atau objek-objek dalam bingkai yang sama (bukan di dalam auto layout atau salinan).", "error");
+    }
+    const left = Math.min(...picked.map((n) => n.x));
+    const top = Math.min(...picked.map((n) => n.y));
+    const width = Math.max(...picked.map((n) => n.x + n.width)) - left;
+    const height = Math.max(...picked.map((n) => n.y + n.height)) - top;
+    const id = newNodeId(doc.nodes);
+    const ordered = parent.children.filter((c) => picked.some((n) => n.id === c));
+    const ok = await run([
+      { name: "node.create", params: { type: "frame", parent: parent.id, id, index: parent.children.indexOf(ordered[0]), props: { name: picked.length === 1 ? picked[0].name : "Komponen", x: left, y: top, width, height, fills: [] } } },
+      ...ordered.map((c) => ({ name: "node.move", params: { id: c, parent: id } })),
+      ...ordered.map((c) => ({ name: "node.update", params: { id: c, props: { x: doc.nodes[c].x - left, y: doc.nodes[c].y - top } } })),
+      { name: "node.convert", params: { id, to: "component" } },
+    ]);
+    if (ok) setSelection([id]);
+  };
+
   /** Every palette action and shortcut lands here. */
   const perform = (action: string) => {
     if (!doc || !pageId) return;
@@ -184,6 +274,32 @@ export default function DesignStage({ project }: { project: Project }) {
         return void run(selected.map((n) => ({ name: "node.update", params: { id: n.id, props: { visible: !n.visible } } })));
       case "node.lock":
         return void run(selected.map((n) => ({ name: "node.update", params: { id: n.id, props: { locked: !n.locked } } })));
+      case "component.create":
+        return void makeComponent();
+      case "component.detach": {
+        const copies = selected.filter((n) => n.type === "instance" && !n.source);
+        if (!copies.length) return toast("Pilih salinan komponen yang mau dilepas.", "error");
+        return void run(copies.map((n) => ({ name: "node.convert", params: { id: n.id, to: "frame" } })));
+      }
+      case "component.reset": {
+        const inCopies = selected.filter((n) => inCopy(n));
+        if (!inCopies.length) return toast("Pilih salinan komponen (atau lapisan di dalamnya) yang mau diatur ulang.", "error");
+        return void run(inCopies.map((n) => ({ name: "instance.reset", params: { id: n.id } })));
+      }
+      case "component.combine": {
+        const parts = selected.filter((n) => isMainComponent(n));
+        if (parts.length < 1 || parts.length !== selected.length) return toast("Pilih komponen-komponen yang mau digabungkan sebagai varian.", "error");
+        return void run([{ name: "variant.combine", params: { ids: parts.map((n) => n.id) } }]);
+      }
+      case "component.main": {
+        const copy = selected.find((n) => n.type === "instance");
+        if (!copy?.componentId) return toast("Pilih salinan komponen dulu.", "error");
+        return goTo(copy.componentId);
+      }
+      case "view.assets":
+        return setLeftTab("assets");
+      case "view.variables":
+        return setVariablesOpen(true);
       case "view.fit":
         return fit();
       case "view.selection": {
@@ -203,7 +319,7 @@ export default function DesignStage({ project }: { project: Project }) {
   // ---------- keyboard ----------
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
-      if (typing(e) || palette) return;
+      if (typing(e) || palette || variablesOpen) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const act = (action: string) => {
@@ -215,6 +331,8 @@ export default function DesignStage({ project }: { project: Project }) {
         setSpaceDown(true);
         return;
       }
+      if (mod && e.altKey && key === "k") return act("component.create");
+      if (mod && e.altKey && key === "b") return act("component.detach");
       if (mod && key === "k") return (e.preventDefault(), setPalette(true));
       if (!mod && key === "/") return (e.preventDefault(), setPalette(true));
       if (mod && key === "z") return act(e.shiftKey ? "edit.redo" : "edit.undo");
@@ -347,7 +465,18 @@ export default function DesignStage({ project }: { project: Project }) {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <LayersPanel doc={doc} pageId={pageId} onPage={(p) => (setPageId(p), setSelection([]), (fitted.current = false))} selection={selection} onSelect={setSelection} run={run} />
+        <LayersPanel
+          doc={doc}
+          pageId={pageId}
+          onPage={(p) => (setPageId(p), setSelection([]), (fitted.current = false))}
+          selection={selection}
+          onSelect={setSelection}
+          run={run}
+          tab={leftTab}
+          onTab={setLeftTab}
+          onPlace={(componentId) => void placeCopy(componentId)}
+          onOpenVariables={() => setVariablesOpen(true)}
+        />
         <Canvas
           doc={doc}
           pageId={pageId}
@@ -367,8 +496,17 @@ export default function DesignStage({ project }: { project: Project }) {
           onRefuse={(message) => toast(message, "error")}
           onMeasure={setSelectedBox}
         />
-        <PropertiesPanel doc={doc} selection={selection} measured={selectedBox} run={run} onReplaceImage={(nodeId) => pickImage({ replace: nodeId })} />
+        <PropertiesPanel
+          doc={doc}
+          selection={selection}
+          measured={selectedBox}
+          run={run}
+          onReplaceImage={(nodeId) => pickImage({ replace: nodeId })}
+          onGoTo={goTo}
+          onMakeComponent={() => void makeComponent()}
+        />
       </div>
+      {variablesOpen && <VariablesDialog doc={doc} run={run} onClose={() => setVariablesOpen(false)} />}
 
       {/* The command bar: the palette now; in stage D-6 it also takes requests for the AI. */}
       <button type="button" className="design-command-bar" onClick={() => setPalette(true)}>

@@ -11,7 +11,7 @@ import { deleteFile, listFiles, readFile, writeFile } from "../server/website/fi
 import { exportZip } from "../server/website/export.ts";
 import { restoreVersion, snapshot } from "../server/website/versions.ts";
 import { packDesign, unpackDesign } from "../server/design/bundle.ts";
-import { nodeStyle } from "../shared/design/css.ts";
+import { nodeStyle, variableStyle } from "../shared/design/css.ts";
 import { fitTo, MAX_ZOOM, MIN_ZOOM, toCanvas, toScreen, visibleIds, zoomAt } from "../src/design/viewport.ts";
 import { geometryCommand, moveRect, resizeRect, shownSize } from "../src/design/geometry.ts";
 import { PALETTE, searchPalette } from "../src/design/palette.ts";
@@ -384,6 +384,243 @@ check(labels("bkt").includes("Buat kotak"), "huruf berurutan yang tidak bersambu
 check(labels("zzz").length === 0, "tidak ada yang cocok: daftar kosong");
 check(PALETTE.every((e) => e.id && e.label && Array.isArray(e.keywords)) && new Set(PALETTE.map((e) => e.id)).size === PALETTE.length, "setiap aksi palet punya id unik, label, dan kata kunci");
 
+// ---------- D-4: components, and copies (instances) that follow them ----------
+
+const kitStart = createDocument("Kantin");
+const kitPage = kitStart.pages[0];
+const kitBase = runAll(kitStart, [
+  create("screen", kitPage, { name: "Beranda" }, "s_home"),
+  create("frame", kitPage, {
+    name: "Tombol",
+    x: 500,
+    width: 120,
+    height: 44,
+    layout: { mode: "row", gap: 8, padding: [0, 16, 0, 16], align: "center", justify: "center", wrap: false },
+    fills: [{ color: "#e4262c", opacity: 1 }],
+    radius: 12,
+  }, "c_btn"),
+  create("icon", "c_btn", { name: "Ikon", icon: { name: "shopping-cart" } }, "c_btn_icon"),
+  create("text", "c_btn", { name: "Label", text: { content: "Beli" } }, "c_btn_label"),
+]).doc;
+const toComponent = runCommand(kitBase, { name: "node.convert", params: { id: "c_btn", to: "component" } });
+check(toComponent.doc.nodes.c_btn.type === "component", "node.convert: bingkai menjadi komponen");
+check(same(runCommand(toComponent.doc, toComponent.inverse).doc, kitBase), "kebalikannya mengembalikan bingkai biasa");
+const kit = toComponent.doc;
+
+const place = (id, parent, props = {}, componentId = "c_btn") => create("instance", parent, { componentId, ...props }, id);
+const placed = runAll(kit, [place("i_one", "s_home", { x: 24, y: 100 }), place("i_two", "s_home", { x: 24, y: 160 })]).doc;
+const mirrorsOf = (d, id) => d.nodes[id].children.map((c) => d.nodes[c]);
+const one = placed.nodes.i_one;
+check(one.type === "instance" && same(mirrorsOf(placed, "i_one").map((m) => m.source), ["c_btn_icon", "c_btn_label"]), "salinan baru berisi lapisan cerminan komponen, dalam urutan yang sama");
+check(one.width === 120 && one.radius === 12 && one.fills[0].color === "#e4262c" && one.layout?.gap === 8 && one.x === 24 && one.y === 100, "salinan mengambil ukuran, isi, sudut, dan auto layout komponen; posisinya miliknya sendiri");
+check(mirrorsOf(placed, "i_one")[1].text.content === "Beli" && mirrorsOf(placed, "i_one")[0].icon.name === "shopping-cart", "isi teks dan ikon cerminan sama dengan komponen");
+check(refusal(() => validateDocument(placed)) === "", "dokumen dengan salinan lolos pemeriksaan");
+
+const labelId = (d, instance) => d.nodes[instance].children[1];
+const textOf = (d, instance) => d.nodes[labelId(d, instance)].text.content;
+const relabel = (d, content) => runCommand(d, update("c_btn_label", { text: { content } }));
+const edited = relabel(placed, "Pesan");
+check(textOf(edited.doc, "i_one") === "Pesan" && textOf(edited.doc, "i_two") === "Pesan", "mengubah teks komponen mengubah semua salinannya");
+const recolored = runCommand(placed, update("c_btn", { fills: [{ color: "#1d1d1f", opacity: 1 }] })).doc;
+check(recolored.nodes.i_one.fills[0].color === "#1d1d1f" && recolored.nodes.i_two.fills[0].color === "#1d1d1f", "warna komponen ikut ke semua salinan");
+check(same(runCommand(edited.doc, edited.inverse).doc, placed), "Ctrl+Z perubahan komponen ikut mengembalikan salinannya");
+
+const overridden = runCommand(placed, update(labelId(placed, "i_one"), { text: { content: "Bayar" } })).doc;
+check(same(overridden.nodes[labelId(placed, "i_one")].overrides, ["text.content"]), "mengubah teks di salinan tercatat sebagai perubahan salinan (override)");
+const afterOverride = relabel(overridden, "Pesan").doc;
+check(textOf(afterOverride, "i_one") === "Bayar" && textOf(afterOverride, "i_two") === "Pesan", "override tetap: salinan yang diubah tidak ikut, salinan lain ikut");
+const biggerText = runCommand(afterOverride, update("c_btn_label", { text: { fontSize: 20 } })).doc;
+check(biggerText.nodes[labelId(biggerText, "i_one")].text.fontSize === 20 && textOf(biggerText, "i_one") === "Bayar", "override isi teks tidak menghalangi ukuran huruf dari komponen");
+const widened = runCommand(runCommand(afterOverride, update("i_two", { width: 200 })).doc, update("c_btn", { width: 140 })).doc;
+check(widened.nodes.i_two.width === 200 && widened.nodes.i_one.width === 140, "salinan yang lebarnya diubah mempertahankan lebarnya; yang lain ikut komponen");
+const resetCopy = runCommand(afterOverride, { name: "instance.reset", params: { id: "i_one" } });
+check(textOf(resetCopy.doc, "i_one") === "Pesan" && !resetCopy.doc.nodes[labelId(afterOverride, "i_one")].overrides?.length, "Atur ulang salinan: kembali sama dengan komponen");
+check(same(runCommand(resetCopy.doc, resetCopy.inverse).doc, afterOverride), "Ctrl+Z atur ulang mengembalikan override-nya");
+
+const kitHistory = createHistory(overridden);
+kitHistory.run(create("ellipse", "c_btn", { name: "Titik" }, "c_btn_dot"));
+const grown = kitHistory.doc;
+const dotIds = (d) => ["i_one", "i_two"].map((i) => d.nodes[i].children[2]);
+check(grown.nodes.i_one.children.length === 3 && grown.nodes[dotIds(grown)[1]]?.source === "c_btn_dot", "lapisan baru di komponen muncul di semua salinan");
+kitHistory.undo();
+kitHistory.redo();
+check(same(kitHistory.doc, grown), "Ctrl+Z lalu Ctrl+Y: lapisan cerminan kembali dengan id yang sama");
+kitHistory.run({ name: "node.delete", params: { id: "c_btn_label" } });
+check(kitHistory.doc.nodes.i_one.children.length === 2 && !kitHistory.doc.nodes[labelId(overridden, "i_one")], "lapisan yang dihapus dari komponen hilang dari semua salinan");
+kitHistory.undo();
+check(same(kitHistory.doc, grown) && textOf(kitHistory.doc, "i_one") === "Bayar", "Ctrl+Z hapus: lapisan kembali beserta override-nya");
+
+const insideCopy = labelId(placed, "i_one");
+check(/salinan komponen/.test(refusal(() => runCommand(placed, create("rect", "i_one")))), "menambah lapisan ke dalam salinan ditolak");
+check(/salinan komponen/.test(refusal(() => runCommand(placed, { name: "node.delete", params: { id: insideCopy } }))), "menghapus lapisan di dalam salinan ditolak");
+check(/salinan komponen/.test(refusal(() => runCommand(placed, { name: "node.move", params: { id: insideCopy, parent: "s_home" } }))), "memindah lapisan keluar dari salinan ditolak");
+const hiddenInCopy = runCommand(placed, update(insideCopy, { visible: false })).doc;
+check(!hiddenInCopy.nodes[insideCopy].visible && same(hiddenInCopy.nodes[insideCopy].overrides, ["visible"]), "menyembunyikan lapisan di salinan boleh, dan tercatat sebagai override");
+check(/masih dipakai 2 salinan/.test(refusal(() => runCommand(placed, { name: "node.delete", params: { id: "c_btn" } }))), "komponen yang masih dipakai tidak bisa dihapus");
+check(/masih dipakai/.test(refusal(() => runCommand(placed, { name: "node.convert", params: { id: "c_btn", to: "frame" } }))), "komponen yang masih dipakai tidak bisa dijadikan bingkai biasa");
+check(refusal(() => runCommand(placed, { name: "node.delete", params: { id: "i_one" } })) === "", "salinannya sendiri boleh dihapus");
+check(/memuat dirinya sendiri/.test(refusal(() => runCommand(placed, place("i_self", "c_btn")))), "salinan komponen di dalam komponen itu sendiri ditolak");
+
+const detached = runCommand(overridden, { name: "node.convert", params: { id: "i_one", to: "frame" } });
+check(detached.doc.nodes.i_one.type === "frame" && !detached.doc.nodes.i_one.componentId && mirrorsOf(detached.doc, "i_one").every((n) => !n.source && !n.overrides), "lepas salinan: menjadi bingkai dengan lapisan biasa");
+check(textOf(detached.doc, "i_one") === "Bayar" && textOf(relabel(detached.doc, "Pesan").doc, "i_one") === "Bayar", "lepas salinan mempertahankan tampilannya; perubahan komponen tidak lagi sampai");
+check(same(runCommand(detached.doc, detached.inverse).doc, overridden), "Ctrl+Z lepas salinan mengembalikan salinan beserta override-nya");
+
+// A card component that holds a copy of the button: changes travel through both levels.
+const cardKit = runAll(placed, [
+  create("frame", kitPage, { name: "Kartu", x: 700, width: 200, height: 120 }, "c_card"),
+  create("text", "c_card", { name: "Judul", text: { content: "Nasi goreng" } }, "c_card_title"),
+  place("c_card_btn", "c_card", { x: 16, y: 60 }),
+  { name: "node.convert", params: { id: "c_card", to: "component" } },
+  place("i_card", "s_home", { x: 24, y: 300 }, "c_card"),
+]).doc;
+const cardButton = (d) => d.nodes[d.nodes.i_card.children[1]];
+check(cardButton(cardKit).type === "instance" && cardButton(cardKit).source === "c_card_btn" && textOf(cardKit, cardButton(cardKit).id) === "Beli", "salinan kartu memuat salinan tombol di dalamnya");
+const nestedEdit = relabel(cardKit, "Pesan").doc;
+check(textOf(nestedEdit, "c_card_btn") === "Pesan" && textOf(nestedEdit, cardButton(nestedEdit).id) === "Pesan", "mengubah tombol sampai ke tombol di dalam kartu, lalu ke salinan kartu");
+const nestedOverride = runCommand(cardKit, update(labelId(cardKit, cardButton(cardKit).id), { text: { content: "Pesan sekarang" } })).doc;
+check(textOf(relabel(nestedOverride, "Beli lagi").doc, cardButton(nestedOverride).id) === "Pesan sekarang", "override pada tombol di dalam salinan kartu tetap");
+check(/memuat dirinya sendiri/.test(refusal(() => runCommand(cardKit, place("i_loop", "c_btn", {}, "c_card")))), "kartu di dalam tombol yang ada di dalam kartu ditolak (lingkaran)");
+const looseCard = runCommand(nestedOverride, { name: "node.convert", params: { id: "i_card", to: "frame" } }).doc;
+const innerButton = cardButton(looseCard);
+check(innerButton.type === "instance" && innerButton.componentId === "c_btn" && !innerButton.source, "lepas kartu: tombol di dalamnya tetap salinan tombol");
+check(textOf(relabel(looseCard, "Beli lagi").doc, innerButton.id) === "Pesan sekarang", "...dengan override-nya tetap");
+check(runCommand(looseCard, update("c_btn", { fills: [{ color: "#00aa00", opacity: 1 }] })).doc.nodes[innerButton.id].fills[0].color === "#00aa00", "...dan tetap mengikuti perubahan komponen tombol");
+check(refusal(() => validateDocument(cardKit)) === "" && refusal(() => validateDocument(looseCard)) === "", "dokumen dengan salinan bersarang (dan yang dilepas) lolos pemeriksaan");
+// The button's label changed inside the card component itself (the middle level): detaching a card copy keeps it.
+const cardSays = runCommand(cardKit, update(labelId(cardKit, "c_card_btn"), { text: { content: "Lihat menu" } })).doc;
+check(textOf(cardSays, cardButton(cardSays).id) === "Lihat menu", "teks tombol yang diubah di dalam komponen kartu sampai ke salinan kartu");
+const looseSays = runCommand(cardSays, { name: "node.convert", params: { id: "i_card", to: "frame" } }).doc;
+check(textOf(relabel(looseSays, "Beli lagi").doc, cardButton(looseSays).id) === "Lihat menu", "lepas kartu: perubahan dari komponen kartu tetap menjadi override tombolnya");
+
+// ---------- D-4: variants: components in one set, and copies that switch between them ----------
+
+const twoButtons = runAll(placed, [
+  create("frame", kitPage, { name: "Tombol sekunder", x: 500, y: 80, width: 120, height: 44, fills: [{ color: "#ffffff", opacity: 1 }], radius: 12 }, "c_btn2"),
+  create("icon", "c_btn2", { name: "Ikon", icon: { name: "package" } }, "c_btn2_icon"),
+  create("text", "c_btn2", { name: "Label", text: { content: "Ambil", color: "#1d1d1f" } }, "c_btn2_label"),
+  { name: "node.convert", params: { id: "c_btn2", to: "component" } },
+]).doc;
+const combined = runCommand(twoButtons, { name: "variant.combine", params: { ids: ["c_btn", "c_btn2"], id: "set_btn", name: "Tombol" } });
+const buttonSet = combined.doc.nodes.set_btn;
+check(buttonSet?.type === "componentSet" && same(buttonSet.children, ["c_btn", "c_btn2"]) && combined.doc.nodes.c_btn2.parent === "set_btn", "Gabungkan sebagai varian: kedua komponen masuk satu kumpulan");
+check(same(combined.doc.nodes.c_btn.variant, { Varian: "Tombol" }) && same(combined.doc.nodes.c_btn2.variant, { Varian: "Sekunder" }), "nilai varian awal: nama tanpa awalan nama kumpulan (Tombol sekunder → Sekunder)");
+const badges = runAll(kit, [
+  create("frame", kitPage, { name: "Lencana lunas", x: 0, y: 900, width: 80, height: 24 }, "c_ok"),
+  create("frame", kitPage, { name: "Lencana belum", x: 100, y: 900, width: 80, height: 24 }, "c_no"),
+  { name: "node.convert", params: { id: "c_ok", to: "component" } },
+  { name: "node.convert", params: { id: "c_no", to: "component" } },
+  { name: "variant.combine", params: { ids: ["c_ok", "c_no"], id: "set_badge" } },
+]).doc;
+check(badges.nodes.set_badge.name === "Lencana" && same(badges.nodes.c_ok.variant, { Varian: "Lunas" }) && same(badges.nodes.c_no.variant, { Varian: "Belum" }), "tanpa nama: kumpulan memakai awal nama yang sama (Lencana), variannya Lunas dan Belum");
+check(buttonSet.x === 484 && buttonSet.y === -16 && combined.doc.nodes.c_btn.x === 16 && combined.doc.nodes.c_btn2.y === 96, "kumpulan mengelilingi komponennya; letaknya di kanvas tidak bergeser");
+check(textOf(combined.doc, "i_one") === "Beli" && refusal(() => validateDocument(combined.doc)) === "", "salinan yang sudah ada tetap jalan setelah komponennya masuk kumpulan");
+check(same(runCommand(combined.doc, combined.inverse).doc, twoButtons), "Ctrl+Z gabungkan: komponen kembali seperti semula");
+check(/hanya berisi komponen/.test(refusal(() => runCommand(combined.doc, create("rect", "set_btn")))), "kumpulan varian hanya berisi komponen");
+check(/kumpulan varian/.test(refusal(() => runCommand(kit, update("c_btn", { variant: { Jenis: "Utama" } })))), "nilai varian hanya untuk komponen di dalam kumpulan varian");
+
+const typed = runAll(combined.doc, [update("c_btn", { variant: { Jenis: "Utama" } }), update("c_btn2", { variant: { Jenis: "Sekunder" } })]).doc;
+check(same(typed.nodes.c_btn2.variant, { Jenis: "Sekunder" }), "nilai varian diganti utuh (nama properti bisa diganti)");
+const typedOverride = runCommand(typed, update(labelId(typed, "i_one"), { text: { content: "Bayar" } })).doc;
+const switched = runCommand(typedOverride, { name: "instance.variant", params: { id: "i_one", values: { Jenis: "Sekunder" } } });
+check(switched.doc.nodes.i_one.componentId === "c_btn2" && switched.doc.nodes.i_one.fills[0].color === "#ffffff", "ganti varian: salinan memakai komponen Sekunder");
+check(textOf(switched.doc, "i_one") === "Bayar" && mirrorsOf(switched.doc, "i_one")[0].icon.name === "package", "ganti varian: teks yang diubah di salinan tetap, sisanya dari varian baru");
+check(same(runCommand(switched.doc, switched.inverse).doc, typedOverride), "Ctrl+Z ganti varian mengembalikan varian lama");
+check(/Tidak ada varian/.test(refusal(() => runCommand(typed, { name: "instance.variant", params: { id: "i_one", values: { Jenis: "Hantu" } } }))), "nilai varian yang tidak ada ditolak");
+
+// A button inside a card copy switched to another variant: it follows that variant, until it is reset.
+const typedCard = runAll(typed, [
+  create("frame", kitPage, { name: "Kartu", x: 700, width: 200, height: 120 }, "c_card"),
+  place("c_card_btn", "c_card", { x: 16, y: 60 }),
+  { name: "node.convert", params: { id: "c_card", to: "component" } },
+  place("i_card", "s_home", { x: 24, y: 300 }, "c_card"),
+]).doc;
+const innerOf = (d) => d.nodes[d.nodes.i_card.children[0]];
+const swappedInner = runCommand(typedCard, { name: "instance.variant", params: { id: innerOf(typedCard).id, values: { Jenis: "Sekunder" } } }).doc;
+check(innerOf(swappedInner).componentId === "c_btn2" && innerOf(swappedInner).overrides?.includes("componentId") && textOf(swappedInner, innerOf(swappedInner).id) === "Ambil", "tombol di dalam salinan kartu bisa diganti variannya");
+check(textOf(runCommand(swappedInner, update("c_btn2_label", { text: { content: "Simpan" } })).doc, innerOf(swappedInner).id) === "Simpan", "tombol yang diganti mengikuti komponen varian barunya");
+const innerReset = runCommand(swappedInner, { name: "instance.reset", params: { id: innerOf(swappedInner).id } }).doc;
+check(innerOf(innerReset).componentId === "c_btn" && textOf(innerReset, innerOf(innerReset).id) === "Beli", "atur ulang: tombol kembali ke varian dari komponen kartu");
+check(refusal(() => validateDocument(swappedInner)) === "", "dokumen dengan varian yang diganti lolos pemeriksaan");
+
+// ---------- D-4: variables (colour, number, font) with a value per mode, and layers tied to them ----------
+
+check(same(kit.modes, [{ id: "m_terang", name: "Terang" }]) && same(kit.variables, {}), "desain baru: satu mode Terang, belum ada variabel");
+const withVars = runAll(placed, [
+  { name: "variable.create", params: { id: "v_brand", name: "Warna/Utama", kind: "color", value: "#e4262c" } },
+  { name: "variable.create", params: { id: "v_gap", name: "Jarak/Kecil", kind: "number", value: 8 } },
+  { name: "variable.create", params: { id: "v_body", name: "Huruf/Isi", kind: "font", value: { fontFamily: "Inter", fontSize: 15, fontWeight: 500, lineHeight: 1.5, letterSpacing: 0 } } },
+  { name: "mode.create", params: { id: "m_gelap", name: "Gelap" } },
+  { name: "variable.update", params: { id: "v_brand", values: { m_gelap: "#ff6b6b" } } },
+]).doc;
+check(same(withVars.modes.map((m) => m.name), ["Terang", "Gelap"]) && withVars.variables.v_gap.values.m_gelap === 8, "mode Gelap baru menyalin nilai dari mode pertama");
+check(withVars.variables.v_brand.values.m_terang === "#e4262c" && withVars.variables.v_brand.values.m_gelap === "#ff6b6b", "satu variabel warna punya nilai terang dan gelap");
+check(/sudah dipakai/.test(refusal(() => runCommand(withVars, { name: "variable.create", params: { name: "warna/utama", kind: "color", value: "#000000" } }))), "nama variabel yang sama ditolak (tanpa peduli huruf besar-kecil)");
+check(/warna harus kode hex/.test(refusal(() => runCommand(withVars, { name: "variable.update", params: { id: "v_brand", values: { m_terang: "merah" } } }))), "nilai yang tidak cocok dengan jenis variabel ditolak");
+const madeVar = runCommand(placed, { name: "variable.create", params: { id: "v_x", name: "Warna/X", kind: "color", value: "#123456" } });
+check(same(runCommand(madeVar.doc, madeVar.inverse).doc, placed), "Ctrl+Z membuat variabel menghapusnya lagi");
+
+const bindCard = runAll(withVars, [
+  update("c_btn", { bindings: { "fills.0": "v_brand", "layout.gap": "v_gap" } }),
+  update("c_btn_label", { bindings: { "text.font": "v_body" } }),
+]).doc;
+check(same(bindCard.nodes.i_two.bindings, { "fills.0": "v_brand", "layout.gap": "v_gap" }), "ikatan variabel di komponen ikut ke salinannya");
+check(/jenis/.test(refusal(() => runCommand(withVars, update("c_btn", { bindings: { radius: "v_brand" } })))), "mengikat sudut ke variabel warna ditolak (jenisnya tidak cocok)");
+check(/tidak ada/.test(refusal(() => runCommand(withVars, update("c_btn", { bindings: { radius: "v_hilang" } })))), "mengikat ke variabel yang tidak ada ditolak");
+check(/hanya untuk teks/.test(refusal(() => runCommand(withVars, update("c_btn", { bindings: { "text.font": "v_body" } })))), "ikatan huruf hanya untuk lapisan teks");
+const rawFill = runCommand(bindCard, update("c_btn", { fills: [{ color: "#000000", opacity: 1 }] })).doc;
+check(same(rawFill.nodes.c_btn.bindings, { "layout.gap": "v_gap" }), "mengisi warna langsung melepas ikatan warnanya saja");
+const rawOnCopy = runCommand(bindCard, update("i_one", { fills: [{ color: "#000000", opacity: 1 }] })).doc;
+check(!rawOnCopy.nodes.i_one.bindings?.["fills.0"] && rawOnCopy.nodes.i_one.overrides.includes("bindings") && rawOnCopy.nodes.i_two.bindings["fills.0"] === "v_brand", "warna langsung di salinan: hanya salinan itu yang lepas dari variabel");
+
+const darkScreen = runCommand(bindCard, update("s_home", { mode: "m_gelap" })).doc;
+check(darkScreen.nodes.s_home.mode === "m_gelap", "layar bisa memakai mode Gelap");
+check(/Mode/.test(refusal(() => runCommand(bindCard, update("s_home", { mode: "m_hilang" })))), "mode yang tidak ada ditolak");
+const noDark = runCommand(darkScreen, { name: "mode.delete", params: { id: "m_gelap" } });
+check(noDark.doc.modes.length === 1 && !noDark.doc.nodes.s_home.mode && !("m_gelap" in noDark.doc.variables.v_brand.values), "hapus mode: nilainya hilang, layar kembali ke mode pertama");
+check(same(runCommand(noDark.doc, noDark.inverse).doc, darkScreen), "Ctrl+Z hapus mode mengembalikan mode, nilai, dan layarnya");
+check(/satu-satunya/.test(refusal(() => runCommand(placed, { name: "mode.delete", params: { id: "m_terang" } }))), "mode terakhir tidak bisa dihapus");
+const varGone = runCommand(bindCard, { name: "variable.delete", params: { id: "v_brand" } });
+check(!varGone.doc.variables.v_brand && !varGone.doc.nodes.c_btn.bindings?.["fills.0"] && varGone.doc.nodes.c_btn.fills[0].color === "#e4262c", "hapus variabel: lapisan yang terikat memakai nilainya dan lepas ikatan");
+check(same(runCommand(varGone.doc, varGone.inverse).doc, bindCard), "Ctrl+Z hapus variabel mengembalikan variabel dan ikatannya");
+
+// ---------- D-4: variables as CSS: layers point at them, and each screen sets them for its mode ----------
+
+const boundStyle = nodeStyle(bindCard.nodes.c_btn, bindCard.nodes[kitPage]);
+check(boundStyle.backgroundColor === "var(--v-v_brand, rgb(228, 38, 44))" && boundStyle.gap === "var(--v-v_gap, 8px)", "warna isi dan jarak yang terikat menjadi var(), dengan nilainya sebagai cadangan");
+const labelStyle = nodeStyle(bindCard.nodes.c_btn_label, bindCard.nodes.c_btn);
+check(labelStyle.fontSize === "var(--v-v_body-size, 16px)" && labelStyle.fontWeight === "var(--v-v_body-weight, 400)" && labelStyle.fontFamily.startsWith('var(--v-v_body-family, "Inter")'), "gaya huruf yang terikat menjadi var() untuk keluarga, ukuran, dan tebal huruf");
+const faded = nodeStyle({ ...bindCard.nodes.c_btn, fills: [{ color: "#e4262c", opacity: 0.5 }] }, null);
+check(faded.backgroundColor === "color-mix(in srgb, var(--v-v_brand, rgb(228, 38, 44)) 50%, transparent)", "warna terikat yang tembus pandang tetap memakai variabel");
+const light = variableStyle(bindCard);
+const dark = variableStyle(bindCard, "m_gelap");
+check(light["--v-v_brand"] === "#e4262c" && dark["--v-v_brand"] === "#ff6b6b" && dark["--v-v_gap"] === "8px", "variabel per mode: Terang dan Gelap memberi nilai masing-masing");
+check(dark["--v-v_body-family"] === '"Inter"' && dark["--v-v_body-size"] === "15px" && dark["--v-v_body-weight"] === "500", "variabel huruf menjadi keluarga, ukuran, dan tebal huruf");
+const halfDark = runCommand(bindCard, { name: "variable.create", params: { id: "v_only", name: "Warna/Satu", kind: "color", values: { m_terang: "#111111" } } }).doc;
+check(variableStyle(halfDark, "m_gelap")["--v-v_only"] === "#111111", "nilai yang kosong di sebuah mode memakai nilai mode pertama");
+
+// ---------- D-4: checking documents with copies, variants and variables ----------
+
+const oldFile = JSON.parse(JSON.stringify(placed));
+delete oldFile.modes;
+delete oldFile.variables;
+const opened = validateDocument(oldFile);
+check(same(opened.modes, [{ id: "m_terang", name: "Terang" }]) && same(opened.variables, {}), "berkas dari D-1 sampai D-3 (tanpa variabel) tetap terbuka, dengan mode Terang");
+const brokenBy = (mutate) => {
+  const copy = JSON.parse(JSON.stringify(bindCard));
+  mutate(copy);
+  return refusal(() => validateDocument(copy));
+};
+check(/komponen/.test(brokenBy((d) => (d.nodes.i_one.componentId = "n_hilang"))), "salinan yang komponennya hilang ditolak");
+check(/sumber/.test(brokenBy((d) => (d.nodes[d.nodes.i_one.children[0]].source = "n_hilang"))), "lapisan salinan yang sumbernya hilang ditolak");
+check(/variabel/.test(brokenBy((d) => (d.nodes.c_btn.bindings["fills.0"] = "v_hilang"))), "ikatan ke variabel yang hilang ditolak");
+check(/mode/.test(brokenBy((d) => (d.nodes.s_home.mode = "m_hilang"))), "layar dengan mode yang hilang ditolak");
+check(/jenis/.test(brokenBy((d) => (d.variables.v_gap.kind = "suara"))), "variabel berjenis aneh ditolak");
+check(/hanya berisi komponen/.test(brokenBy((d) => {
+  d.nodes.c_btn.type = "componentSet";
+  d.nodes.c_btn.componentId = undefined;
+})), "kumpulan varian yang berisi selain komponen ditolak");
+
 // ---------- the desain\ folder inside a website folder belongs to BWADesain, not to the website ----------
 
 const site = path.join(scratch, "situs");
@@ -478,6 +715,19 @@ const speeds = {
 const bigHistory = createHistory(big);
 for (let i = 0; i < 20; i++) bigHistory.run(update(`n_s${i}c1`, { width: 150 + i }));
 speeds["Ctrl+Z"] = timed(20, () => bigHistory.undo() || bigHistory.redo());
+// The same design with a button component and 300 copies of it: changing the component reaches all of them.
+let withCopies = runAll(big, [
+  create("frame", big.pages[0], { name: "Tombol", x: -400, width: 120, height: 44 }, "n_bigbtn"),
+  create("text", "n_bigbtn", { name: "Label" }, "n_bigbtn_label"),
+  create("icon", "n_bigbtn", { name: "Ikon" }, "n_bigbtn_icon"),
+  { name: "node.convert", params: { id: "n_bigbtn", to: "component" } },
+]).doc;
+for (let i = 0; i < 300; i++) withCopies = runCommand(withCopies, create("instance", `n_s${i % 100}`, { componentId: "n_bigbtn", x: i, y: 10 }, `n_bigcopy${i}`)).doc;
+// Every command copies the 20,000-entry map first (D-1), which slows down with the whole computer; what keeping the
+// copies in step adds on top is measured against a plain command at the same moment.
+const plainMs = timed(20, (i) => runCommand(withCopies, update("n_s5c5", { width: 100 + i })));
+const componentMs = timed(20, (i) => runCommand(withCopies, update("n_bigbtn_label", { text: { content: `Tombol ${i}` } })));
+check(componentMs - plainMs < 8, `ubah komponen dengan 300 salinan: ${componentMs.toFixed(2)} ms, ${(componentMs - plainMs).toFixed(2)} ms lebih dari perintah biasa (batas tambahan 8 ms)`);
 for (const [what, ms] of Object.entries(speeds)) check(ms < 16, `${what} pada ${count} objek: ${ms.toFixed(2)} ms per perintah (batas 16 ms)`);
 
 // ---------- the design inside BWA (the part behind the window, on this computer): folders, saving, versions ----------

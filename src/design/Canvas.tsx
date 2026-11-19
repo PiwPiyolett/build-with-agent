@@ -1,8 +1,9 @@
 // The BWADesain canvas: pan and zoom, drawing only the screens in view, selecting like Figma, moving and resizing,
 // drawing new objects with the tools, and editing text in place. It never changes the design itself: every change is
 // a command (shared/design), sent through `run`, exactly like the palette and the AI.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { CONTAINERS, newNodeId, type Command, type DesignDocument, type DesignNode, type NodeType } from "../../shared/design/index";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { CONTAINERS, inCopy, newNodeId, type Command, type DesignDocument, type DesignNode, type NodeType } from "../../shared/design/index";
+import { variableStyle } from "../../shared/design/css";
 import { cx } from "../lib/format";
 import { geometryCommand, moveRect, resizeRect, type Handle } from "./geometry";
 import { clickTarget, doubleClickTarget } from "./picking";
@@ -130,10 +131,11 @@ export function Canvas(props: Props) {
   /** Which layer a click means (picking.ts): Figma's levels, and locked layers are clicked through. */
   const target = (hit: string, deep: boolean) => clickTarget(doc, pageId, hit, selection, deep);
   const hitAt = (e: { target: EventTarget | null }) => (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-node]")?.dataset.node ?? null;
+  /** Where a new object drawn over `hit` goes: the nearest screen or frame, never inside a copy or a variant set. */
   const containerFor = (hit: string | null): string => {
     for (let at = hit; at; at = doc.nodes[at]?.parent ?? null) {
       const n = doc.nodes[at];
-      if (n && CONTAINERS.includes(n.type) && n.type !== "page") return at;
+      if (n && CONTAINERS.includes(n.type) && n.type !== "page" && n.type !== "componentSet" && !inCopy(n)) return at;
     }
     return pageId;
   };
@@ -323,6 +325,12 @@ export function Canvas(props: Props) {
     ),
   );
   const opts: DrawOptions = { assetUrl: props.assetUrl, overrides, editingText: props.editingText };
+  const pageVariables = useMemo(() => variableStyle(doc), [doc.modes, doc.variables]);
+  /** Components, copies and variant sets (and layers inside copies) are marked in Figma's purple. */
+  const componentish = (id: string) => {
+    const n = doc.nodes[id];
+    return !!n && (n.type === "component" || n.type === "componentSet" || inCopy(n));
+  };
   const screenBox = (r: Rect) => {
     const p = toScreen(view, r);
     return { left: p.x, top: p.y, width: r.width * view.zoom, height: r.height * view.zoom };
@@ -349,7 +357,11 @@ export function Canvas(props: Props) {
       onDoubleClick={onDoubleClick}
       aria-label="Kanvas desain"
     >
-      <div ref={layer} style={{ position: "absolute", left: 0, top: 0, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: "0 0" }}>
+      {/* The design's first mode sets every variable for the whole page; a screen in another mode sets its own. */}
+      <div
+        ref={layer}
+        style={{ position: "absolute", left: 0, top: 0, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: "0 0", ...(pageVariables as CSSProperties) }}
+      >
         {page.children.filter((id) => visible.has(id)).map((id) => (
           <NodeView key={id} doc={doc} id={id} parent={page} opts={opts} />
         ))}
@@ -365,7 +377,7 @@ export function Canvas(props: Props) {
             <button
               key={`label-${id}`}
               type="button"
-              className={cx("design-screen-label", selection.includes(id) && "is-selected")}
+              className={cx("design-screen-label", selection.includes(id) && "is-selected", componentish(id) && "is-component")}
               style={{ left: p.x, top: p.y - 20, maxWidth: n.width * view.zoom }}
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -380,8 +392,8 @@ export function Canvas(props: Props) {
         })}
 
       {/* Hover and selection, drawn over the design in screen pixels. */}
-      {hover && !selection.includes(hover) && boxes[hover] && <div className="design-hover" style={screenBox(boxes[hover])} />}
-      {selection.map((id) => boxes[id] && <div key={`sel-${id}`} className="design-selection" style={screenBox(boxes[id])} />)}
+      {hover && !selection.includes(hover) && boxes[hover] && <div className={cx("design-hover", componentish(hover) && "is-component")} style={screenBox(boxes[hover])} />}
+      {selection.map((id) => boxes[id] && <div key={`sel-${id}`} className={cx("design-selection", componentish(id) && "is-component")} style={screenBox(boxes[id])} />)}
       {single && boxes[single] && !props.editingText && (
         <>
           {HANDLES.map((h) => {
@@ -403,7 +415,7 @@ export function Canvas(props: Props) {
               />
             );
           })}
-          <div className="design-size" style={{ left: screenBox(boxes[single]).left + screenBox(boxes[single]).width / 2, top: screenBox(boxes[single]).top + screenBox(boxes[single]).height + 8 }}>
+          <div className={cx("design-size", componentish(single) && "is-component")} style={{ left: screenBox(boxes[single]).left + screenBox(boxes[single]).width / 2, top: screenBox(boxes[single]).top + screenBox(boxes[single]).height + 8 }}>
             {Math.round(boxes[single].width)} × {Math.round(boxes[single].height)}
           </div>
         </>

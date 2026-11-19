@@ -5,7 +5,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AlignCenter, AlignLeft, AlignRight, Minus, Plus } from "lucide-react";
 import type { AutoLayout, Command, DesignDocument, DesignNode, Paint, SizeMode } from "../../shared/design/index";
 import { cx } from "../lib/format";
+import { isMainComponent } from "../../shared/design/index";
+import { ComponentSection } from "./ComponentSection";
 import { shownSize } from "./geometry";
+import { modeOf, tieProps, untieProps, VarChip, VarPicker } from "./VariableBits";
 import type { Rect } from "./viewport";
 
 const FONTS = ["Inter", "Plus Jakarta Sans", "Poppins", "Montserrat", "Nunito", "Roboto", "Open Sans", "Lato", "Playfair Display", "Merriweather", "system-ui"];
@@ -106,9 +109,23 @@ interface Props {
   measured: Rect | null;
   run: (commands: Command[]) => Promise<boolean>;
   onReplaceImage: (id: string) => void;
+  /** shows a layer on its own page (the main component of a copy) */
+  onGoTo: (id: string) => void;
+  /** Jadikan komponen (Ctrl+Alt+K) for the selection */
+  onMakeComponent: () => void;
 }
 
-export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage }: Props) {
+/** Several main components side by side, not in a set yet: they can become one variant set. */
+const combinable = (doc: DesignDocument, ids: string[]) => {
+  const nodes = ids.map((id) => doc.nodes[id]);
+  return (
+    nodes.length > 1 &&
+    nodes.every((n) => n && isMainComponent(n) && n.parent === nodes[0].parent) &&
+    doc.nodes[nodes[0].parent ?? ""]?.type !== "componentSet"
+  );
+};
+
+export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage, onGoTo, onMakeComponent }: Props) {
   if (selection.length !== 1) {
     return (
       <aside className="design-panel design-right" aria-label="Properti">
@@ -118,6 +135,13 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
         <p className="px-3 text-[12.5px] leading-relaxed text-steel">
           {selection.length ? `${selection.length} objek dipilih. Geser bersama-sama, atau pilih satu untuk mengubah propertinya.` : "Pilih objek di kanvas untuk mengubah propertinya. Tekan Ctrl+K untuk mencari perintah."}
         </p>
+        {combinable(doc, selection) && (
+          <div className="px-3 pt-3">
+            <button type="button" className="btn btn-secondary btn-sm w-full" onClick={() => void run([{ name: "variant.combine", params: { ids: selection } }])}>
+              Gabungkan sebagai varian
+            </button>
+          </div>
+        )}
       </aside>
     );
   }
@@ -128,9 +152,14 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
   const shown = shownSize(node, measured);
   const set = (props: Partial<DesignNode> | Record<string, unknown>) => void run([{ name: "node.update", params: { id: node.id, props } }]);
   const isContainer = node.type === "screen" || node.type === "frame" || node.type === "component";
-  const paintable = node.type !== "text";
+  const paintable = node.type !== "text" && node.type !== "componentSet";
   const fills = node.fills;
   const setFill = (i: number, patch: Partial<Paint>) => set({ fills: fills.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+  const bound = (path: string) => !!node.bindings?.[path];
+  const tie = (path: string) => (id: string) => set(tieProps(node, path, id));
+  const untie = (path: string) => () => set(untieProps(doc, node, path));
+  const chip = (path: string) => <VarChip doc={doc} node={node} path={path} onUntie={untie(path)} />;
+  const hasMode = ["screen", "frame", "component", "instance"].includes(node.type) && doc.modes.length > 1;
 
   return (
     <aside className="design-panel design-right" aria-label="Properti">
@@ -138,6 +167,8 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
         <span>Desain</span>
         <span className="truncate pl-2 text-[11px] font-normal normal-case text-steel">{node.name}</span>
       </div>
+
+      <ComponentSection doc={doc} node={node} run={run} onGoTo={onGoTo} onMakeComponent={onMakeComponent} />
 
       <Section title="Posisi dan ukuran">
         <div className="grid grid-cols-2 gap-1.5">
@@ -179,11 +210,19 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
         >
           {node.layout && (
             <>
-              <div className="grid grid-cols-2 gap-1.5">
-                <Select label="Arah" value={node.layout.mode} options={[["row", "Baris"], ["column", "Kolom"]]} onChange={(mode) => set({ layout: { mode } })} />
-                <NumberField label="Jarak" value={node.layout.gap} min={0} onCommit={(gap) => set({ layout: { gap } })} />
+              <Select label="Arah" value={node.layout.mode} options={[["row", "Baris"], ["column", "Kolom"]]} onChange={(mode) => set({ layout: { mode } })} />
+              <div className="flex items-center gap-1.5">
+                {bound("layout.gap") ? chip("layout.gap") : <NumberField label="Jarak" className="flex-1" value={node.layout.gap} min={0} onCommit={(gap) => set({ layout: { gap } })} />}
+                {!bound("layout.gap") && <VarPicker doc={doc} kind="number" onPick={tie("layout.gap")} />}
               </div>
-              <NumberField label="Padding" value={node.layout.padding[0]} min={0} onCommit={(p) => set({ layout: { padding: [p, p, p, p] } })} />
+              <div className="flex items-center gap-1.5">
+                {bound("layout.padding") ? (
+                  chip("layout.padding")
+                ) : (
+                  <NumberField label="Padding" className="flex-1" value={node.layout.padding[0]} min={0} onCommit={(p) => set({ layout: { padding: [p, p, p, p] } })} />
+                )}
+                {!bound("layout.padding") && <VarPicker doc={doc} kind="number" onPick={tie("layout.padding")} />}
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <Select label="Rata" value={node.layout.align} options={[["start", "Awal"], ["center", "Tengah"], ["end", "Akhir"], ["stretch", "Penuh"]]} onChange={(align) => set({ layout: { align } })} />
                 <Select label="Sebar" value={node.layout.justify} options={[["start", "Awal"], ["center", "Tengah"], ["end", "Akhir"], ["space-between", "Merata"]]} onChange={(justify) => set({ layout: { justify } })} />
@@ -197,12 +236,28 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
       )}
 
       <Section title="Tampilan">
-        <div className="grid grid-cols-2 gap-1.5">
-          <NumberField label="Buram" value={Math.round(node.opacity * 100)} min={0} max={100} suffix="%" onCommit={(o) => set({ opacity: o / 100 })} />
-          {paintable && node.type !== "ellipse" && (
-            <NumberField label="Sudut" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} min={0} onCommit={(radius) => set({ radius })} />
-          )}
-        </div>
+        <NumberField label="Buram" value={Math.round(node.opacity * 100)} min={0} max={100} suffix="%" onCommit={(o) => set({ opacity: o / 100 })} />
+        {paintable && node.type !== "ellipse" && (
+          <div className="flex items-center gap-1.5">
+            {bound("radius") ? (
+              chip("radius")
+            ) : (
+              <NumberField label="Sudut" className="flex-1" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} min={0} onCommit={(radius) => set({ radius })} />
+            )}
+            {!bound("radius") && <VarPicker doc={doc} kind="number" onPick={tie("radius")} />}
+          </div>
+        )}
+        {hasMode && (
+          <Select
+            label="Mode"
+            value={node.mode ?? ""}
+            options={[
+              ["", `Ikut induk (${doc.modes.find((m) => m.id === (node.parent ? modeOf(doc, node.parent) : doc.modes[0].id))?.name ?? doc.modes[0].name})`],
+              ...doc.modes.map((m): [string, string] => [m.id, m.name]),
+            ]}
+            onChange={(mode) => set({ mode: mode || null })}
+          />
+        )}
       </Section>
 
       {paintable && (
@@ -218,7 +273,8 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
         >
           {fills.map((f, i) => (
             <div key={i} className="flex items-center gap-1.5">
-              <ColorField value={f.color} onCommit={(color) => setFill(i, { color })} />
+              {bound(`fills.${i}`) ? chip(`fills.${i}`) : <ColorField value={f.color} onCommit={(color) => setFill(i, { color })} />}
+              {!bound(`fills.${i}`) && <VarPicker doc={doc} kind="color" onPick={tie(`fills.${i}`)} />}
               <NumberField label="" className="w-[64px] shrink-0" value={Math.round(f.opacity * 100)} min={0} max={100} suffix="%" onCommit={(o) => setFill(i, { opacity: o / 100 })} />
               <button type="button" className="design-icon-btn" onClick={() => set({ fills: fills.filter((_, j) => j !== i) })} aria-label="Hapus isi">
                 <Minus size={13} />
@@ -241,7 +297,8 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
         >
           {node.strokes.map((s, i) => (
             <div key={i} className="flex items-center gap-1.5">
-              <ColorField value={s.color} onCommit={(color) => set({ strokes: [{ ...s, color }] })} />
+              {bound(`strokes.${i}`) ? chip(`strokes.${i}`) : <ColorField value={s.color} onCommit={(color) => set({ strokes: [{ ...s, color }] })} />}
+              {!bound(`strokes.${i}`) && <VarPicker doc={doc} kind="color" onPick={tie(`strokes.${i}`)} />}
               <NumberField label="" className="w-[52px] shrink-0" value={s.width} min={0} onCommit={(width) => set({ strokes: [{ ...s, width }] })} />
               <button type="button" className="design-icon-btn" onClick={() => set({ strokes: [] })} aria-label="Hapus garis">
                 <Minus size={13} />
@@ -281,21 +338,28 @@ export function PropertiesPanel({ doc, selection, measured, run, onReplaceImage 
       )}
 
       {node.type === "text" && node.text && (
-        <Section title="Teks">
-          <Select label="Huruf" value={node.text.fontFamily} options={[...new Set([node.text.fontFamily, ...FONTS])].map((f) => [f, f])} onChange={(fontFamily) => set({ text: { fontFamily } })} />
-          <div className="grid grid-cols-2 gap-1.5">
-            <NumberField label="Ukuran" value={node.text.fontSize} min={1} onCommit={(fontSize) => set({ text: { fontSize } })} />
-            <Select
-              label="Tebal"
-              value={String(node.text.fontWeight)}
-              options={["300", "400", "500", "600", "700", "800"].map((w) => [w, w])}
-              onChange={(w) => set({ text: { fontWeight: Number(w) } })}
-            />
-            <NumberField label="Baris" value={node.text.lineHeight} min={0.5} max={10} onCommit={(lineHeight) => set({ text: { lineHeight } })} />
-            <NumberField label="Spasi" value={node.text.letterSpacing} onCommit={(letterSpacing) => set({ text: { letterSpacing } })} />
-          </div>
+        <Section title="Teks" action={bound("text.font") ? null : <VarPicker doc={doc} kind="font" onPick={tie("text.font")} />}>
+          {bound("text.font") ? (
+            <div className="flex">{chip("text.font")}</div>
+          ) : (
+            <>
+              <Select label="Huruf" value={node.text.fontFamily} options={[...new Set([node.text.fontFamily, ...FONTS])].map((f) => [f, f])} onChange={(fontFamily) => set({ text: { fontFamily } })} />
+              <div className="grid grid-cols-2 gap-1.5">
+                <NumberField label="Ukuran" value={node.text.fontSize} min={1} onCommit={(fontSize) => set({ text: { fontSize } })} />
+                <Select
+                  label="Tebal"
+                  value={String(node.text.fontWeight)}
+                  options={["300", "400", "500", "600", "700", "800"].map((w) => [w, w])}
+                  onChange={(w) => set({ text: { fontWeight: Number(w) } })}
+                />
+                <NumberField label="Baris" value={node.text.lineHeight} min={0.5} max={10} onCommit={(lineHeight) => set({ text: { lineHeight } })} />
+                <NumberField label="Spasi" value={node.text.letterSpacing} onCommit={(letterSpacing) => set({ text: { letterSpacing } })} />
+              </div>
+            </>
+          )}
           <div className="flex items-center gap-1.5">
-            <ColorField value={node.text.color} onCommit={(color) => set({ text: { color } })} />
+            {bound("text.color") ? chip("text.color") : <ColorField value={node.text.color} onCommit={(color) => set({ text: { color } })} />}
+            {!bound("text.color") && <VarPicker doc={doc} kind="color" onPick={tie("text.color")} />}
             {(["left", "center", "right"] as const).map((align) => {
               const Icon = align === "left" ? AlignLeft : align === "center" ? AlignCenter : AlignRight;
               return (

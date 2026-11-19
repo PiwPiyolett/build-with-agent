@@ -3,7 +3,10 @@
 import { memo, type CSSProperties } from "react";
 import { icons } from "lucide-react";
 import type { DesignDocument, DesignNode } from "../../shared/design/model";
-import { nodeStyle } from "../../shared/design/css";
+import { nodeStyle, variableStyle } from "../../shared/design/css";
+
+/** Figma's colour for components, copies and variant sets, in both editions, so they read the same as there. */
+export const COMPONENT_COLOR = "#9747ff";
 
 /** "shopping-cart" -> the Lucide icon ShoppingCart, or a plain square when the name is unknown. */
 export function iconByName(name: string) {
@@ -26,7 +29,11 @@ export const NodeView = memo(function NodeView({ doc, id, parent, opts }: { doc:
   const base = doc.nodes[id];
   if (!base) return null;
   const node = opts.overrides[id] ? { ...base, ...opts.overrides[id] } : base;
-  const style = nodeStyle(node, parent, { assetUrl: opts.assetUrl }) as CSSProperties;
+  let style = nodeStyle(node, parent, { assetUrl: opts.assetUrl }) as CSSProperties;
+  // A screen (or frame) in its own mode sets every variable's value for that mode; the layers inside read them.
+  if (node.mode) style = { ...style, ...(variableStyle(doc, node.mode) as CSSProperties) };
+  // A variant set is drawn like Figma's: a dashed purple outline around its variants (on the canvas only).
+  if (node.type === "componentSet") style = { ...style, outline: `1px dashed ${COMPONENT_COLOR}`, outlineOffset: "-1px" };
   if (node.type === "text") {
     return (
       <div data-node={id} style={style}>
@@ -36,7 +43,9 @@ export const NodeView = memo(function NodeView({ doc, id, parent, opts }: { doc:
   }
   if (node.type === "icon") {
     const Icon = iconByName(node.icon?.name ?? "star");
-    const color = node.fills[0]?.color ?? "#1d1d1f";
+    const own = node.fills[0]?.color ?? "#1d1d1f";
+    const tied = node.bindings?.["fills.0"];
+    const color = tied ? `var(--v-${tied}, ${own})` : own;
     return (
       <div data-node={id} style={{ ...style, display: "flex", alignItems: "center", justifyContent: "center", background: "none", color }}>
         <Icon width="100%" height="100%" strokeWidth={2} />

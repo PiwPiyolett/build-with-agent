@@ -2,10 +2,15 @@
 // FigCraft), so finding, moving or undoing one object stays fast in a design of 20,000 objects. Each node records its
 // parent and the order of its children. Pure TypeScript: the screens and the server use exactly this code.
 
-export type NodeType = "page" | "screen" | "frame" | "rect" | "ellipse" | "text" | "image" | "icon" | "component" | "instance";
+export type NodeType = "page" | "screen" | "frame" | "rect" | "ellipse" | "text" | "image" | "icon" | "component" | "instance" | "componentSet";
 
-/** The kinds that hold other nodes. A page holds screens (and loose frames); the rest hold any non-page node. */
-export const CONTAINERS: NodeType[] = ["page", "screen", "frame", "component"];
+/**
+ * The kinds you can put other nodes into. A page holds screens, frames, components and variant sets; a variant set
+ * holds only components; the rest hold any non-page node.
+ */
+export const CONTAINERS: NodeType[] = ["page", "screen", "frame", "component", "componentSet"];
+/** Every kind that has children in a document: the containers, and copies (whose layers mirror their component). */
+export const HAS_CHILDREN: NodeType[] = [...CONTAINERS, "instance"];
 
 export interface Paint {
   /** #rrggbb or #rrggbbaa */
@@ -99,7 +104,44 @@ export interface DesignNode {
   icon?: { name: string };
   /** for an instance: the component it is a copy of */
   componentId?: string;
+  /**
+   * A layer inside a copy: the component layer it mirrors. Copies hold real layers (so every tool works on them),
+   * kept in step with their component except where the copy was changed.
+   */
+  source?: string;
+  /** what was changed on this copy or copy layer ("fills", "text.content"): kept when the component changes */
+  overrides?: string[];
+  /** a component inside a variant set: its value for each variant property, e.g. { Jenis: "Utama", Ukuran: "Besar" } */
+  variant?: Record<string, string>;
+  /** properties tied to design variables ("fills.0", "text.font", "radius", "layout.gap"), each to a variable id */
+  bindings?: Record<string, string>;
+  /** the variable mode (light, dark) this screen or frame shows; unset: the design's first mode */
+  mode?: string;
   motion: Motion;
+}
+
+/** A design variable's value: a colour (#hex), a number (px), or a font (a text style). */
+export interface FontValue {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  lineHeight: number;
+  letterSpacing: number;
+}
+export type VariableKind = "color" | "number" | "font";
+export type VariableValue = string | number | FontValue;
+export interface DesignVariable {
+  id: string;
+  /** "Warna/Utama": a slash groups variables, as in Figma */
+  name: string;
+  kind: VariableKind;
+  /** one value per mode id */
+  values: Record<string, VariableValue>;
+}
+/** A set of variable values, such as Terang (light) and Gelap (dark). */
+export interface DesignMode {
+  id: string;
+  name: string;
 }
 
 export interface DesignDocument {
@@ -108,7 +150,13 @@ export interface DesignDocument {
   /** page ids, in order */
   pages: string[];
   nodes: Record<string, DesignNode>;
+  /** the modes, in order; the first is the one shown where a screen picks none */
+  modes: DesignMode[];
+  variables: Record<string, DesignVariable>;
 }
+
+/** The mode every design starts with. */
+export const FIRST_MODE: DesignMode = { id: "m_terang", name: "Terang" };
 
 /** A node id that is not taken yet: "n_" and eight hex digits, from the platform's random source. */
 export function newNodeId(taken: Record<string, unknown>): string {
@@ -177,12 +225,13 @@ const DEFAULT_NAMES: Record<NodeType, string> = {
   icon: "Ikon",
   component: "Komponen",
   instance: "Salinan komponen",
+  componentSet: "Kumpulan varian",
 };
 
-/** A new design: one empty page, "Halaman 1". */
+/** A new design: one empty page, "Halaman 1", the Terang mode and no variables yet. */
 export function createDocument(name: string): DesignDocument {
   const nodes: Record<string, DesignNode> = {};
   const page = { ...defaultNode("page", newNodeId(nodes), null), name: "Halaman 1" };
   nodes[page.id] = page;
-  return { version: 1, name, pages: [page.id], nodes };
+  return { version: 1, name, pages: [page.id], nodes, modes: [FIRST_MODE], variables: {} };
 }
