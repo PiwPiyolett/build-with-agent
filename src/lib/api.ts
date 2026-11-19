@@ -180,6 +180,10 @@ export const api = {
   designUndo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/undo`),
   designRedo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/redo`),
   addDesignImage: (id: string, body: { name: string; data: string }) => request<{ src: string }>("POST", `/projects/${id}/design/images`, body),
+  restoreDesign: (id: string, n: number) => request<DesignView>("POST", `/projects/${id}/design/versions/${n}/restore`),
+  approveDesignSystem: (id: string) => request<Project>("POST", `/projects/${id}/design/system/approve`),
+  addDesignRevision: (id: string, body: { request: string; selection: string[] }) => request<Project>("POST", `/projects/${id}/design/revisions`, body),
+  removeDesignRevision: (id: string, revisionId: string) => request<Project>("DELETE", `/projects/${id}/design/revisions/${revisionId}`),
 
   // ---------- reference documents (imported PRDs, briefs and pictures) ----------
   /** One file as base64. A taken name is refused (409, data.code "name-taken") unless conflict says what to do. */

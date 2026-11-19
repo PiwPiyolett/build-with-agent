@@ -36,6 +36,49 @@ const dataDir = path.join(userData, "data");
 const prefsFile = path.join(userData, "desktop.json");
 
 let win: BrowserWindow | null = null;
+
+interface Captured {
+  png: Uint8Array;
+  width: number;
+  height: number;
+  boxes: Record<string, { width: number; height: number }>;
+}
+/** The AI's picture stays small: wide screens are scaled down to this width. */
+const SHOT_WIDTH = 1600;
+
+/**
+ * One design screen, as HTML made from the design (shared/design/html.ts), drawn in a hidden off-screen window and
+ * photographed; every layer's laid-out size comes back too, for Audit desain. Pictures load from BWA's own server.
+ */
+async function captureScreen(html: string, size: { width: number; height: number }): Promise<Captured> {
+  const shot = new BrowserWindow({
+    show: false,
+    width: size.width,
+    height: size.height,
+    useContentSize: true,
+    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await shot.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`, { baseURLForDataURL: `http://${HOST}:${PORT}/` });
+    // Fonts and two frames, so the layout has settled before it is measured and photographed.
+    await shot.webContents.executeJavaScript("document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))");
+    const boxes = (await shot.webContents.executeJavaScript(
+      "Object.fromEntries([...document.querySelectorAll('[data-node]')].map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.node, { width: Math.round(r.width * 100) / 100, height: Math.round(r.height * 100) / 100 }]; }))",
+    )) as Captured["boxes"];
+    let image = await shot.webContents.capturePage({ x: 0, y: 0, width: size.width, height: size.height });
+    if (image.isEmpty()) {
+      // An off-screen window may have nothing to hand over yet: take its next painted frame instead.
+      const painted = new Promise<Electron.NativeImage>((resolve) => shot.webContents.once("paint", (_event, _dirty, frame) => resolve(frame)));
+      shot.webContents.invalidate();
+      image = await painted;
+    }
+    if (image.getSize().width > SHOT_WIDTH) image = image.resize({ width: SHOT_WIDTH, quality: "good" });
+    const { width, height } = image.getSize();
+    return { png: image.toPNG(), width, height, boxes };
+  } finally {
+    shot.destroy();
+  }
+}
 let tray: Tray | null = null;
 let appUrl = `http://${HOST}:${PORT}/`;
 let quitting = false;
@@ -150,6 +193,7 @@ async function startBackend(): Promise<boolean> {
       host: string;
       openPath: (folder: string) => Promise<unknown>;
       pickFolder: () => Promise<string | null>;
+      capture: (html: string, size: { width: number; height: number }) => Promise<Captured>;
     }) => Promise<{ url: string; close: () => Promise<void> }>;
   };
   try {
@@ -164,6 +208,8 @@ async function startBackend(): Promise<boolean> {
         const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
         return result.canceled ? null : (result.filePaths[0] ?? null);
       },
+      // design_screenshot: a design screen photographed in a hidden window, so the AI can see what it made.
+      capture: (html, size) => captureScreen(html, size),
     });
     stopServer = running.close;
     return true;

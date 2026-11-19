@@ -354,9 +354,11 @@ const asOne = (doc: DesignDocument, steps: Command[], command: Command): Command
 };
 
 /**
- * variant.combine puts components side by side into one variant set (Figma's "Combine as variants"), drawn around
- * them so nothing moves on the canvas. Each gets a starting variant value from its name.
+ * variant.combine puts components into one variant set (Figma's "Combine as variants"), where it stood on the canvas.
+ * The set lays its variants out itself (a column that hugs them), so it always wraps them, whatever size they grow to.
+ * Each gets a starting variant value from its name.
  */
+const SET_LAYOUT = { mode: "column", gap: 16, padding: [16, 16, 16, 16], align: "start", justify: "start", wrap: false };
 COMMANDS["variant.combine"] = {
   label: "Gabungkan sebagai varian",
   raw: true,
@@ -384,7 +386,7 @@ COMMANDS["variant.combine"] = {
       return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : partName;
     };
     const steps: Command[] = [
-      { name: "node.create", params: { type: "componentSet", parent: parent.id, id, index: Math.min(...parts.map((p) => parent.children.indexOf(p.id))), props: { name, x: left, y: top, width: right - left, height: bottom - top } } },
+      { name: "node.create", params: { type: "componentSet", parent: parent.id, id, index: Math.min(...parts.map((p) => parent.children.indexOf(p.id))), props: { name, x: left, y: top, width: right - left, height: bottom - top, layout: SET_LAYOUT, sizing: { horizontal: "hug", vertical: "hug" } } } },
       ...parts.map((p) => ({ name: "node.move", params: { id: p.id, parent: id } })),
       ...parts.map((p) => update(p.id, { x: p.x - left, y: p.y - top, variant: p.variant ?? { Varian: valueOf(p.name) } })),
     ];

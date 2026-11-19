@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { agentLabel } from "../shared/setupGuide.ts";
 import type { AgentKey, BrainWorker } from "../shared/types.ts";
 import { REFERENCE_TOOLS } from "../shared/referenceTools.ts";
+import { DESIGN_TOOLS } from "../shared/designTools.ts";
 import { WEBSITE_TOOLS } from "../shared/websiteTools.ts";
 import { LlmError, type ChatOptions, type ChatResult } from "./llm.ts";
 import { HttpError } from "./util.ts";
@@ -39,6 +40,8 @@ interface Job {
   user: string;
   /** set for website jobs, which may use the website_* tools of this project */
   website?: { projectId: string };
+  /** set for design jobs, which may use the design_* tools of this project */
+  design?: { projectId: string };
   /** set when INPUT lists reference documents, which may be read with the reference tools */
   references?: { projectId: string };
   claimedBy: string | null;
@@ -101,6 +104,13 @@ function toolRule(job: Job): string[] {
           `${REFERENCE_TOOLS.join(" or ")}, with project_id "${job.references.projectId}".`,
       ]
     : [];
+  if (job.design) {
+    return [
+      `- This is a design job: work in the project's BWADesain design with BWA's design_* tools (${DESIGN_TOOLS.join(", ")}), with project_id "${job.design.projectId}".`,
+      ...readRefs,
+      "- Use no other tools for this job: not your own file tools, not commands. When the work is done, submit a short summary as `output`.",
+    ];
+  }
   if (!job.website) {
     return [
       "- Produce exactly what SYSTEM asks for (usually one JSON object: no markdown fences, no commentary).",
@@ -122,7 +132,7 @@ function claim(job: Job, worker: string): BrainDelivery {
   claimed.set(job.id, job);
   job.onClaim(worker);
   const markdown = [
-    `# BWA brain job ${job.id} · ${job.website ? "Pembuat Website" : ROLE[job.agent]}`,
+    `# BWA brain job ${job.id} · ${job.website ? "Pembuat Website" : job.design ? "Perancang Desain" : ROLE[job.agent]}`,
     "You are the AI model behind BWA for this job. Read SYSTEM and INPUT below, then call `submit_brain_result` " +
       `with job_id "${job.id}" and your complete answer as \`output\`.`,
     ...toolRule(job),
@@ -204,8 +214,8 @@ function findClaimed(worker: string, jobId: string): Job {
 export function submitJob(worker: string, jobId: string, output: string) {
   if (!output.trim()) throw new HttpError(400, "Output kosong.", "Kirim jawaban lengkap sesuai instruksi SYSTEM pada job.");
   const job = findClaimed(worker, jobId);
-  // Website jobs say nothing about which session sits in the project's repository, so they leave the handover alone.
-  if (!job.website) lastAnswered.set(job.agent, worker);
+  // Website and design jobs say nothing about which session sits in the project's repository, so they leave the handover alone.
+  if (!job.website && !job.design) lastAnswered.set(job.agent, worker);
   job.settle({ text: output, by: worker });
 }
 
@@ -251,6 +261,7 @@ export function chatViaBrain(opts: ChatOptions, timeoutSec: number): Promise<Cha
       system: opts.system,
       user: opts.user,
       website: opts.website,
+      design: opts.design,
       references: opts.references,
       claimedBy: null,
       onClaim: (worker) => {

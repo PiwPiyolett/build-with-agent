@@ -33,8 +33,9 @@ export const BRAIN_STARTER =
   "kalau belum ada job, langsung panggil lagi; kalau ada job, jawab persis sesuai bagian SYSTEM dengan data INPUT " +
   "(biasanya satu objek JSON tanpa komentar), kirim dengan submit_brain_result, lalu tunggu job berikutnya. " +
   "Untuk job otak, jangan membaca atau mengubah file dan jangan memakai tool lain. " +
-  "Pengecualiannya dua. Job yang INPUT-nya memuat dokumen acuan boleh membacanya dengan get_reference_doc dan get_reference_image. " +
+  "Pengecualiannya tiga. Job yang INPUT-nya memuat dokumen acuan boleh membacanya dengan get_reference_doc dan get_reference_image. " +
   "Pekerjaan website (bertanda Pembuat Website) menulis website proyek itu hanya lewat alat website_* BWA ditambah kedua alat acuan itu, tetap tanpa tool lain, lalu kirim ringkasan singkat. " +
+  "Pekerjaan desain (bertanda Perancang Desain) mengubah desain BWADesain proyek itu hanya lewat alat design_* BWA ditambah kedua alat acuan itu, tetap tanpa tool lain, lalu kirim ringkasan singkat. " +
   'Kalau yang datang adalah "BWA handover", berhenti memanggil wait_for_brain_job dan ikuti instruksinya: ' +
   "kamu menjadi agent coding untuk proyek itu di folder ini. Selain itu, berhenti hanya kalau aku minta. " +
   "Kalau aku menyela untuk ganti model (/model), lanjutkan putaran wait_for_brain_job setelah aku bilang lanjut; " +

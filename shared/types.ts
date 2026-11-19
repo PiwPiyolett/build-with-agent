@@ -304,6 +304,48 @@ export interface DesignState {
   createdAt: string;
   /** copies in BWA's data folder, oldest first; at most 20 */
   versions: DesignVersion[];
+  /** how the last AI job ended (the screen shows its summary, or offers to undo it) */
+  lastJob?: DesignJobState | null;
+  /** requests waiting in the list ("Tambah ke daftar"), sent together with "Kirim semua" */
+  revisions?: DesignRevision[];
+  /** making a design with AI, step 1: "draft" once the AI made the design system, "approved" once the user agreed */
+  system?: "draft" | "approved" | null;
+  /** step 2: the screens the AI proposed, for the user to tick (null when there is no proposal waiting) */
+  proposal?: DesignScreenPlan[] | null;
+}
+
+export type DesignJobKind = "system" | "proposal" | "screens" | "revise" | "review";
+export interface DesignJobState {
+  kind: DesignJobKind;
+  at: string;
+  status: "done" | "failed";
+  /** the AI's summary (for a review: its findings) */
+  summary?: string;
+  error?: string;
+  /** the version saved just before the job, so it can be undone in one step */
+  beforeVersion?: number;
+  /** where the assistant's two steps stood before the job; Batalkan puts them back with the design */
+  stepsBefore?: { system: DesignState["system"]; proposal: DesignScreenPlan[] | null };
+  /** set once Batalkan restored beforeVersion: the job's work is gone, so nothing offers to undo it again */
+  undone?: boolean;
+}
+export interface DesignScreenPlan {
+  name: string;
+  purpose: string;
+}
+/** A layer the user had selected when writing a request to the AI. */
+export interface DesignSelection {
+  id: string;
+  name: string;
+  type: string;
+  /** the screen it is on */
+  screen: string;
+}
+export interface DesignRevision {
+  id: string;
+  request: string;
+  selection: DesignSelection[];
+  createdAt: string;
 }
 
 /** What the design screen gets from BWA: the design, its document, and what Ctrl+Z and Ctrl+Y would do. */

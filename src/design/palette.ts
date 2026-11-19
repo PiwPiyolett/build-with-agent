@@ -36,6 +36,8 @@ export const PALETTE: PaletteEntry[] = [
   { id: "component.reset", label: "Atur ulang salinan", keywords: ["reset instance", "reset overrides"] },
   { id: "component.combine", label: "Gabungkan sebagai varian", keywords: ["combine as variants", "variant"] },
   { id: "component.main", label: "Buka komponen utama", keywords: ["go to main component", "master"] },
+  { id: "ai.assistant", label: "Buat desain dengan AI", keywords: ["ai", "generate", "design system", "screens"] },
+  { id: "ai.audit", label: "Audit desain", keywords: ["audit", "accessibility", "contrast", "check", "review"] },
   { id: "view.play", label: "Putar prototipe", keywords: ["play", "present", "prototype", "preview"], shortcut: "Ctrl+Alt+Enter" },
   { id: "view.prototype", label: "Buka tab Prototipe", keywords: ["prototype", "link", "interaction", "flow"] },
   { id: "view.motion", label: "Buka tab Gerak", keywords: ["motion", "animation", "animate"] },

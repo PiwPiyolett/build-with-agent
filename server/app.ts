@@ -41,6 +41,9 @@ import { HttpError, isRecord, pick, str, strList } from "./util.ts";
 import { startPreview } from "./website/preview.ts";
 import * as website from "./website/site.ts";
 import * as references from "./references/store.ts";
+import * as designAgent from "./design/agent.ts";
+import { setCapture, type CaptureFn } from "./design/capture.ts";
+import * as designAi from "./design/ai.ts";
 import * as design from "./design/store.ts";
 
 const PORT = Number(process.env.PORT || 3900);
@@ -125,7 +128,7 @@ interface RunContext {
   onProgress: (p: { chars: number; reasoningChars: number }) => void;
 }
 
-function agentStream(c: Context, agent: "idea" | "topology" | "tasks" | "website", work: (run: RunContext) => Promise<unknown>) {
+function agentStream(c: Context, agent: "idea" | "topology" | "tasks" | "website" | "design", work: (run: RunContext) => Promise<unknown>) {
   c.header("Content-Type", "application/x-ndjson; charset=utf-8");
   c.header("Cache-Control", "no-cache, no-transform");
   c.header("X-Accel-Buffering", "no");
@@ -150,7 +153,7 @@ function agentStream(c: Context, agent: "idea" | "topology" | "tasks" | "website
         message:
           getSettings().provider === "mcp"
             ? "Mengirim permintaan ke asisten AI…"
-            : `Menghubungi 9router · model ${brainLabel(agent === "website" ? "tasks" : agent) || "(belum dipilih)"}`,
+            : `Menghubungi 9router · model ${brainLabel(agent === "website" || agent === "design" ? "tasks" : agent) || "(belum dipilih)"}`,
       });
       const result = await work(run);
       await emit({ type: "done", result });
@@ -360,11 +363,16 @@ app.get("/api/projects/:id/events", (c) => {
       if (event.id === id) void s.writeSSE({ event: "project", data: JSON.stringify(event) });
     };
     bus.on("project", onEvent);
+    const onDesign = (event: { id: string; updatedAt: string }) => {
+      if (event.id === id) void s.writeSSE({ event: "design", data: JSON.stringify(event) });
+    };
+    bus.on("design", onDesign);
     const ping = setInterval(() => void s.writeSSE({ event: "ping", data: "{}" }), 20_000);
     await s.writeSSE({ event: "hello", data: JSON.stringify({ id }) });
     await new Promise<void>((resolve) => s.onAbort(resolve));
     clearInterval(ping);
     bus.off("project", onEvent);
+    bus.off("design", onDesign);
   });
 });
 
@@ -598,6 +606,57 @@ app.post("/api/projects/:id/design", async (c) => c.json(design.createDesign(c.r
 app.get("/api/projects/:id/design", (c) => c.json(design.designView(c.req.param("id"))));
 /** { commands: [...] }: from the canvas or the palette; one request is one Ctrl+Z step. */
 app.post("/api/projects/:id/design/commands", async (c) => c.json(design.userCommands(c.req.param("id"), (await readBody(c)).commands)));
+
+// ---------- BWADesain with AI: the user's assistant designs through the design_* tools ----------
+
+/** Step 1 of making a design with AI, { wishes }: the design system, for the user to approve. */
+app.post("/api/projects/:id/agents/design/system", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runSystem(id, str(body.wishes, 2000), run, source));
+});
+app.post("/api/projects/:id/design/system/approve", (c) => c.json(designAi.approveSystem(c.req.param("id"), sourceOf(c))));
+
+/** Step 2a: the screens the AI proposes, for the user to tick. */
+app.post("/api/projects/:id/agents/design/proposal", (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runProposal(id, run, source));
+});
+
+/** Step 2b, { screens: [{ name, purpose }] }: the ticked screens. */
+app.post("/api/projects/:id/agents/design/screens", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runScreens(id, body.screens, run, source));
+});
+
+/** Kirim sekarang ({ request, selection: [ids] }) or Kirim semua ({ queue: true }). */
+app.post("/api/projects/:id/agents/design/revise", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  // Checked before streaming starts, so an empty request is a plain 400 instead of a failed run.
+  const pick = designAi.pickRevisions(id, await readBody(c));
+  return agentStream(c, "design", (run) => designAi.runRevise(id, pick, run, source));
+});
+app.post("/api/projects/:id/design/revisions", async (c) => c.json(designAi.addRevision(c.req.param("id"), await readBody(c), sourceOf(c))));
+app.delete("/api/projects/:id/design/revisions/:revisionId", (c) =>
+  c.json(designAi.removeRevision(c.req.param("id"), c.req.param("revisionId"), sourceOf(c))),
+);
+
+/** Tinjau dengan AI, { findings }: the canvas's own audit findings, then the AI's review. */
+app.post("/api/projects/:id/agents/design/review", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runReview(id, body.findings, run, source));
+});
 app.post("/api/projects/:id/design/undo", (c) => c.json(design.undoDesign(c.req.param("id"))));
 app.post("/api/projects/:id/design/redo", (c) => c.json(design.undoDesign(c.req.param("id"), true)));
 app.post("/api/projects/:id/design/versions", async (c) =>
@@ -997,10 +1056,34 @@ app.post("/api/agent/projects/:id/website/photos/use", async (c) => {
 
 /** get_reference_doc: one part of an imported document's text (?part=1 by default). */
 /** design_run_command: the AI's commands, applied as one; the user's Ctrl+Z history starts over. */
-app.post("/api/agent/projects/:id/design/commands", async (c) => {
-  design.agentCommands(c.req.param("id"), (await readBody(c)).commands);
-  return c.json({ ok: true });
-});
+app.post("/api/agent/projects/:id/design/commands", async (c) =>
+  c.json({ ok: true, markdown: designAgent.agentRunCommands(c.req.param("id"), (await readBody(c)).commands) }),
+);
+
+/** design_inspect: the design overview, or one layer (?layer=) and everything inside it. */
+app.get("/api/agent/projects/:id/design/inspect", (c) =>
+  c.json({ markdown: designAgent.agentInspect(c.req.param("id"), str(c.req.query("layer"), 40)) }),
+);
+
+/** design_write_screen: { tree, replace?, page? }: a whole screen as a JSON tree, as one AI step. */
+app.post("/api/agent/projects/:id/design/write-screen", async (c) =>
+  c.json({ markdown: designAgent.agentWriteScreen(c.req.param("id"), await readBody(c)) }),
+);
+
+/** design_screenshot: a screen photographed in a hidden window (desktop app only). */
+app.get("/api/agent/projects/:id/design/screenshot", async (c) =>
+  c.json(await designAgent.agentScreenshot(c.req.param("id"), str(c.req.query("screen"), 40))),
+);
+
+/** design_guide: design references from the ui-ux-pro-max data. */
+app.get("/api/agent/projects/:id/design/guide", (c) =>
+  c.json({ markdown: designAgent.agentGuide(c.req.param("id"), str(c.req.query("topic"), 40), str(c.req.query("q"), 200)) }),
+);
+
+/** design_audit: BWA's own checks, for one screen (?screen=) or the whole design. */
+app.get("/api/agent/projects/:id/design/audit", async (c) =>
+  c.json({ markdown: await designAgent.agentAudit(c.req.param("id"), str(c.req.query("screen"), 40)) }),
+);
 
 app.get("/api/agent/projects/:id/references/:refId/text", (c) => {
   const part = Number(c.req.query("part") ?? 1);
@@ -1115,10 +1198,13 @@ export function startServer(
     openPath?: (folder: string) => Promise<unknown>;
     /** Electron's folder dialog; null when the user cancels */
     pickFolder?: () => Promise<string | null>;
+    /** Electron's hidden window, to photograph a design screen for design_screenshot */
+    capture?: CaptureFn;
   } = {},
 ): Promise<RunningServer> {
   if (opts.openPath) openFolder = opts.openPath;
   if (opts.pickFolder) pickFolder = opts.pickFolder;
+  if (opts.capture) setCapture(opts.capture);
   const port = opts.port ?? PORT;
   const hostname = opts.host ?? HOST;
   return new Promise((resolve, reject) => {

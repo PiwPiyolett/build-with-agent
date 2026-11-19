@@ -17,7 +17,7 @@ import { call, resolveProjectId, withWarnings } from "./client.mjs";
 const INSTRUCTIONS = `BWA is the planning app for the software project you are working on. It holds the brief, the feature topology and an ordered task backlog.
 Workflow: call get_project_context once, then get_next_task (claim=true), implement the task in the current repository until its acceptance criteria are met, verify it, then call complete_task with a summary and the changed files. Repeat until no task is left.
 Use block_task when you need a human decision, add_task_note for progress on long tasks, and create_task for necessary work that is not planned. Never mark a task done unless its acceptance criteria are met.
-Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with two exceptions. A job whose INPUT lists the user's reference documents may read them with get_reference_doc and get_reference_image. A website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), plus those two reference tools, still with no other tools, and its output is a short summary.
+Brain mode (only when the user asks you to be BWA's brain, e.g. via the jadi_otak prompt): loop on wait_for_brain_job, answer each job exactly as its SYSTEM section asks, send it with submit_brain_result, and call wait_for_brain_job again. Brain jobs never involve files or other tools, with three exceptions. A job whose INPUT lists the user's reference documents may read them with get_reference_doc and get_reference_image. A website job (titled "Pembuat Website") writes that project's website through the website_* tools only (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font), plus those two reference tools, still with no other tools, and its output is a short summary. A design job (titled "Perancang Desain") works in that project's BWADesain design through the design_* tools only (design_inspect, design_write_screen, design_run_command, design_screenshot, design_guide, design_audit), plus those two reference tools, still with no other tools, and its output is a short summary.
 When wait_for_brain_job returns a "BWA handover", brain mode is over: stop polling and follow the handover, which makes you the project's coding agent.
 Changing models: BWA cannot choose your model; whatever model this session runs answers the jobs. You cannot switch it yourself either. If the user interrupts brain mode to change models (or asks how), tell them to switch with /model (or the app's model picker), then resume calling wait_for_brain_job when they say to continue. Jobs sent meanwhile wait in BWA's queue for about two minutes, so nothing is lost.`;
 
@@ -421,6 +421,131 @@ tool(
   },
 );
 
+// ---------- design: the project's BWADesain design, through the same commands as its canvas ----------
+
+const designNote =
+  "Works only on this project's BWADesain design; the user must have made the design in BWA first. Every change shows on the user's canvas at once.";
+
+tool(
+  "design_inspect",
+  {
+    title: "Read the design",
+    description:
+      "Without layer_id: the whole design in a few lines (pages, screens with ids and sizes, components with their variants and layer names, variables with their values per mode). " +
+      `With layer_id: that layer and everything inside it, one line each (type, size, auto layout, text, colours, copies, variable ties, links). ${designNote}`,
+    inputSchema: { ...project, layer_id: z.string().optional().describe('A screen or layer id from the overview, e.g. "n_1a2b3c4d".') },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, layer_id }) => {
+    const id = await resolveProjectId(project_id);
+    const query = layer_id ? `?layer=${encodeURIComponent(layer_id)}` : "";
+    return (await call("GET", `/projects/${id}/design/inspect${query}`, undefined, agentName())).markdown;
+  },
+);
+
+tool(
+  "design_write_screen",
+  {
+    title: "Write a whole screen",
+    description:
+      "Create a screen, frame or component from one JSON tree, or rewrite a screen with replace: { type, name, ...properties, children: [...] }. " +
+      'Copies of components: type "instance" with component (its name or id), variant, and set (changes to its layers by layer name). ' +
+      "Tie properties to variables with bind (by variable name); link with interactions whose target is a screen name. " +
+      `A mistake comes back with its place in the tree and changes nothing: fix it and call again. ${designNote}`,
+    inputSchema: {
+      ...project,
+      tree: z.record(z.string(), z.unknown()).describe('The tree, e.g. { "type": "screen", "name": "Masuk", "layout": { … }, "children": [ … ] }.'),
+      replace: z.string().optional().describe("The id of a screen to rewrite in place; links to it keep working."),
+      page: z.string().optional().describe("The page id for a new screen. Default: the first page."),
+    },
+  },
+  async ({ project_id, tree, replace, page }) => {
+    const id = await resolveProjectId(project_id);
+    const agent = agentName();
+    return (await call("POST", `/projects/${id}/design/write-screen`, { agent, tree, replace, page }, agent, 60_000)).markdown;
+  },
+);
+
+tool(
+  "design_run_command",
+  {
+    title: "Run design commands",
+    description:
+      "Run commands from BWADesain's command list, in order, as one step: node.create, node.update { id, props }, node.delete, node.move, node.duplicate, " +
+      "node.convert, variant.combine, instance.variant, instance.reset, variable.create, variable.update, variable.delete, mode.create, mode.update. " +
+      `A refused command changes nothing and says why. ${designNote}`,
+    inputSchema: {
+      ...project,
+      commands: z
+        .array(z.object({ name: z.string(), params: z.record(z.string(), z.unknown()) }))
+        .min(1)
+        .max(200)
+        .describe('E.g. [{ "name": "node.update", "params": { "id": "n_1a2b3c4d", "props": { "radius": 16 } } }].'),
+    },
+  },
+  async ({ project_id, commands }) => {
+    const id = await resolveProjectId(project_id);
+    const agent = agentName();
+    return (await call("POST", `/projects/${id}/design/commands`, { agent, commands }, agent, 60_000)).markdown;
+  },
+);
+
+tool(
+  "design_screenshot",
+  {
+    title: "Look at a screen",
+    description:
+      "A picture of one screen as the user's canvas draws it, to check your own work. It works in the BWA desktop app; elsewhere it says so, " +
+      `and design_inspect reads the screen instead. ${designNote}`,
+    inputSchema: { ...project, screen_id: z.string().describe("The screen's id, from design_inspect.") },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, screen_id }) => {
+    const id = await resolveProjectId(project_id);
+    const shot = await call("GET", `/projects/${id}/design/screenshot?screen=${encodeURIComponent(screen_id)}`, undefined, agentName(), 60_000);
+    return { content: [{ type: "image", data: shot.image, mimeType: shot.mimeType }, { type: "text", text: shot.markdown }] };
+  },
+);
+
+tool(
+  "design_guide",
+  {
+    title: "Get design references",
+    description:
+      "Design references from the ui-ux-pro-max data that BWA keeps: styles, colour palettes, font pairings, page patterns and UX rules. " +
+      'Topic "rekomendasi" gives one starting point for a kind of product; "gaya", "warna", "huruf", "halaman" and "ux" list the closest matches. ' +
+      `Use short English keywords, e.g. "school canteen app". These are references to choose from: the brief and the user's wishes win. ${designNote}`,
+    inputSchema: {
+      ...project,
+      topic: z.enum(["rekomendasi", "gaya", "warna", "huruf", "halaman", "ux"]).describe('What to look up. Start with "rekomendasi".'),
+      query: z.string().describe("Short English keywords."),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, topic, query }) => {
+    const id = await resolveProjectId(project_id);
+    const params = new URLSearchParams({ topic, q: query });
+    return (await call("GET", `/projects/${id}/design/guide?${params}`, undefined, agentName())).markdown;
+  },
+);
+
+tool(
+  "design_audit",
+  {
+    title: "Check the design",
+    description:
+      "BWA's own checks: text contrast against what is behind it, touch targets (44 px on phone screens, 24 px on desktop), text under 12 px, and lines over about 80 characters. " +
+      `For one screen (screen_id) or the whole design. ${designNote}`,
+    inputSchema: { ...project, screen_id: z.string().optional().describe("One screen's id. Default: the whole design.") },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, screen_id }) => {
+    const id = await resolveProjectId(project_id);
+    const query = screen_id ? `?screen=${encodeURIComponent(screen_id)}` : "";
+    return (await call("GET", `/projects/${id}/design/audit${query}`, undefined, agentName())).markdown;
+  },
+);
+
 // ---------- reference documents: the PRDs, briefs and pictures the user imported ----------
 
 const reference = { ref_id: z.string().describe('Reference id from the job\'s "Reference documents" list, e.g. "r_1a2b3c4d".') };
@@ -544,8 +669,9 @@ server.registerPrompt(
             "3. Kalau ada job, kerjakan persis sesuai bagian SYSTEM dengan data di bagian INPUT. Biasanya jawabannya satu objek JSON tanpa markdown fence dan tanpa komentar.\n" +
             "4. Kirim jawaban lengkap dengan submit_brain_result (job_id dan output), lalu kembali ke langkah 1.\n" +
             "Untuk job otak, jangan membaca atau mengubah file, menjalankan perintah, atau memakai tool lain. " +
-            "Pengecualiannya dua. Job yang INPUT-nya memuat dokumen acuan pengguna boleh membacanya dengan get_reference_doc dan get_reference_image. " +
+            "Pengecualiannya tiga. Job yang INPUT-nya memuat dokumen acuan pengguna boleh membacanya dengan get_reference_doc dan get_reference_image. " +
             "Pekerjaan website (bertanda Pembuat Website) menulis website proyek itu hanya lewat alat website_* BWA (website_list_files, website_read_file, website_write_file, website_delete_file, website_search_photos, website_use_photo, website_design_guide, website_use_font) ditambah kedua alat acuan itu, tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
+            "Pekerjaan desain (bertanda Perancang Desain) mengubah desain BWADesain proyek itu hanya lewat alat design_* BWA (design_inspect, design_write_screen, design_run_command, design_screenshot, design_guide, design_audit) ditambah kedua alat acuan itu, tetap tanpa tool lain, lalu kirim ringkasan singkat dengan submit_brain_result. " +
             "Kalau sebuah job benar-benar tidak bisa dijawab, panggil fail_brain_job dengan alasannya.\n" +
             'Kalau wait_for_brain_job mengirim "BWA handover", mode otak selesai: berhenti memanggil wait_for_brain_job dan ikuti instruksi di pesan itu (kamu menjadi agent coding untuk proyek tersebut). ' +
             "Selain itu, berhenti hanya kalau saya minta.\n" +

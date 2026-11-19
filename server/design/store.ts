@@ -6,7 +6,7 @@ import path from "node:path";
 import { createDocument, createHistory, DesignError, runCommand, validateDocument, type Command, type DesignDocument, type History } from "../../shared/design/index.ts";
 import type { DesignKind, DesignState, DesignView, Project } from "../../shared/types.ts";
 import { websiteRoot } from "../settings.ts";
-import { createProject, DATA_DIR, getProject, mutateProject, pushActivity, writeFileAtomic } from "../store.ts";
+import { bus, createProject, DATA_DIR, getProject, mutateProject, pushActivity, writeFileAtomic } from "../store.ts";
 import { HttpError, nowIso } from "../util.ts";
 import { imageTypeOf } from "../website/files.ts";
 import { createSiteFolder } from "../website/folder.ts";
@@ -176,7 +176,13 @@ export function agentCommands(id: string, raw: unknown): DesignView {
   }
   entry.history = createHistory(doc);
   changed(id, entry, doc);
+  announce(id);
   return designView(id);
+}
+
+/** Tells every open design screen of this project to load the design again (the AI changed it, or a version came back). */
+function announce(id: string) {
+  bus.emit("design", { id, updatedAt: nowIso() });
 }
 
 export function saveDesignVersion(id: string, label: unknown, source: string): DesignView {
@@ -201,9 +207,21 @@ export function restoreDesign(id: string, n: number, source: string): DesignView
   }
   live.delete(id);
   mutateProject(id, source, (p) => {
-    if (p.design) p.design.versions = versions;
+    if (!p.design) return;
+    p.design.versions = versions;
+    // Back to just before the AI's last job (Batalkan): the whole job is undone, the assistant's steps included, and
+    // marked so, so no screen offers to undo it again.
+    const job = p.design.lastJob;
+    if (job && job.beforeVersion === n && !job.undone) {
+      p.design.lastJob = { ...job, undone: true };
+      if (job.stepsBefore) {
+        p.design.system = job.stepsBefore.system;
+        p.design.proposal = job.stepsBefore.proposal;
+      }
+    }
     pushActivity(p, "pengguna", `memulihkan desain ke versi ${n}`);
   });
+  announce(id);
   return designView(id);
 }
 

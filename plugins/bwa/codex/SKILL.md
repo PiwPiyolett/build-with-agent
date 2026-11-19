@@ -22,6 +22,7 @@ Done when the `bwa` tools answer and BWA is reachable. Call the `list_projects` 
 2. Run the loop from the bwa server instructions: call `wait_for_brain_job`, answer each job exactly as its SYSTEM section asks, send it with `submit_brain_result`, and call `wait_for_brain_job` again with no chat between calls.
    - A job whose INPUT lists the user's reference documents may read them with `get_reference_doc` and `get_reference_image` (that project's id).
    - A website job (titled "Pembuat Website") is the one job that writes files: only with the `website_*` tools (plus the two reference tools) and that job's project_id, never your own file tools or commands. Submit a short summary when the site is done.
+   - A design job (titled "Perancang Desain") works in that project's BWADesain design only with the `design_*` tools (plus the two reference tools) and that job's project_id, never your own file tools or commands. Submit a short summary when it is done.
 
 Done when a **BWA handover** arrives (follow it: it makes you this project's coding agent) or the user stops you.
 

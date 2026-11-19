@@ -13,6 +13,15 @@ import { restoreVersion, snapshot } from "../server/website/versions.ts";
 import { packDesign, unpackDesign } from "../server/design/bundle.ts";
 import { nodeStyle, variableStyle } from "../shared/design/css.ts";
 import { motionPlan, textPieces } from "../shared/design/motion.ts";
+import { writeScreen } from "../shared/design/tree.ts";
+import { describeDesign, inspectNode } from "../shared/design/describe.ts";
+import { auditDesign, contrastRatio } from "../shared/design/audit.ts";
+import { screenHtml } from "../shared/design/html.ts";
+import { DESIGN_TOOLS } from "../shared/designTools.ts";
+import { chatViaBrain, failJob, waitForJob } from "../server/brainQueue.ts";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { designReviewJob, designReviseJob, designScreensJob, designSystemJob, normalizeScreenList, screenListJob } from "../server/agents/design.ts";
 import { fitTo, MAX_ZOOM, MIN_ZOOM, toCanvas, toScreen, visibleIds, zoomAt } from "../src/design/viewport.ts";
 import { geometryCommand, moveRect, resizeRect, shownSize } from "../src/design/geometry.ts";
 import { PALETTE, searchPalette } from "../src/design/palette.ts";
@@ -515,6 +524,7 @@ const badges = runAll(kit, [
   { name: "variant.combine", params: { ids: ["c_ok", "c_no"], id: "set_badge" } },
 ]).doc;
 check(badges.nodes.set_badge.name === "Lencana" && same(badges.nodes.c_ok.variant, { Varian: "Lunas" }) && same(badges.nodes.c_no.variant, { Varian: "Belum" }), "tanpa nama: kumpulan memakai awal nama yang sama (Lencana), variannya Lunas dan Belum");
+check(buttonSet.layout?.mode === "column" && buttonSet.sizing.horizontal === "hug" && buttonSet.sizing.vertical === "hug", "kumpulan varian menyusun variannya dengan auto layout, jadi selalu pas mengelilingi variannya (juga yang berukuran mengikuti isi)");
 check(buttonSet.x === 484 && buttonSet.y === -16 && combined.doc.nodes.c_btn.x === 16 && combined.doc.nodes.c_btn2.y === 96, "kumpulan mengelilingi komponennya; letaknya di kanvas tidak bergeser");
 check(textOf(combined.doc, "i_one") === "Beli" && refusal(() => validateDocument(combined.doc)) === "", "salinan yang sudah ada tetap jalan setelah komponennya masuk kumpulan");
 check(same(runCommand(combined.doc, combined.inverse).doc, twoButtons), "Ctrl+Z gabungkan: komponen kembali seperti semula");
@@ -710,6 +720,157 @@ const arrows = prototypeLinks(playDoc, kitPage);
 check(arrows.some((a) => a.from === "i_one" && a.screen === "s_home" && a.to === "s_cart" && !a.broken) && arrows.some((a) => a.from === "r_back" && a.to === null), "panah prototipe: dari tombol ke layar tujuan; tombol kembali tanpa tujuan tetap");
 check(prototypeLinks(cartGone, kitPage).some((a) => a.from === "i_one" && a.broken), "panah ke layar yang dihapus ditandai putus");
 
+// ---------- D-6: design_write_screen: a whole screen as one JSON tree, from the AI, becomes commands ----------
+
+const aiKit = runCommand(typed, { name: "variable.create", params: { id: "v_utama", name: "Warna/Utama", kind: "color", value: "#e4262c" } }).doc;
+const loginTree = {
+  type: "screen",
+  name: "Masuk",
+  fills: [{ color: "#ffffff", opacity: 1 }],
+  layout: { mode: "column", gap: 16, padding: [24, 24, 24, 24], align: "stretch", justify: "start", wrap: false },
+  children: [
+    { type: "text", name: "Judul", text: { content: "Masuk ke Kantin", fontSize: 26, fontWeight: 700 }, bind: { "text.color": "Warna/Utama" } },
+    { type: "rect", name: "Kolom nomor HP", height: 52, sizing: { horizontal: "fill", vertical: "fixed" }, radius: 12 },
+    { type: "instance", component: "Tombol", variant: { Jenis: "Sekunder" }, name: "Tombol masuk", set: { Label: { text: { content: "Masuk" } } } },
+    { type: "instance", component: "c_btn", name: "Tombol daftar", interactions: [{ trigger: "click", action: "navigate", target: "Beranda", transition: "slide-left", duration: 300 }] },
+  ],
+};
+const written = writeScreen(aiKit, loginTree);
+const login = written.doc.nodes[written.rootId];
+check(login?.type === "screen" && login.name === "Masuk" && login.width === 390 && login.height === 844 && login.parent === kitPage, "pohon layar: layar HP baru (390 × 844) di halaman");
+check(login.x === Math.max(...aiKit.nodes[kitPage].children.map((c) => aiKit.nodes[c].x + aiKit.nodes[c].width)) + 80, "layar baru ditaruh 80 px di kanan layar yang sudah ada");
+const loginKids = login.children.map((c) => written.doc.nodes[c]);
+check(same(loginKids.map((n) => n.name), ["Judul", "Kolom nomor HP", "Tombol masuk", "Tombol daftar"]) && loginKids[0].text.content === "Masuk ke Kantin" && loginKids[0].text.fontSize === 26, "isi layar dibuat sesuai urutan, dengan teks dan ukurannya");
+check(loginKids[0].bindings["text.color"] === "v_utama", "warna teks diikat ke variabel lewat namanya");
+check(loginKids[2].componentId === "c_btn2" && textOf(written.doc, loginKids[2].id) === "Masuk" && written.doc.nodes[labelId(written.doc, loginKids[2].id)].overrides.includes("text.content"), "salinan komponen lewat nama kumpulan + varian, teks labelnya diubah lewat nama lapisan");
+check(loginKids[3].interactions[0].target === "s_home", "sambungan ke layar lewat nama layarnya");
+check(refusal(() => validateDocument(written.doc)) === "", "hasil pohon lolos pemeriksaan dokumen");
+check(same(runAll(aiKit, written.commands).doc, written.doc), "perintah dari pohon menghasilkan dokumen yang sama persis lagi (aman dijalankan ulang di server)");
+const rewritten = writeScreen(written.doc, { type: "screen", name: "Masuk", children: [{ type: "text", name: "Sapaan", text: { content: "Halo lagi" } }] }, { replace: written.rootId });
+check(rewritten.rootId === written.rootId && same(rewritten.doc.nodes[written.rootId].children.map((c) => rewritten.doc.nodes[c].name), ["Sapaan"]), "menulis ulang layar: id tetap, isinya diganti (sambungan ke layar ini tidak putus)");
+check(/children\[2\].*komponen "Tombolku" tidak ada.*Tombol/.test(refusal(() => writeScreen(aiKit, { ...loginTree, children: [loginTree.children[0], loginTree.children[1], { type: "instance", component: "Tombolku" }] }))), "komponen yang tidak ada: pesan menyebut letaknya dan komponen yang ada");
+check(/lapisan "Lable" tidak ada.*Label/.test(refusal(() => writeScreen(aiKit, { type: "screen", children: [{ type: "instance", component: "c_btn", set: { Lable: { text: { content: "x" } } } }] }))), "nama lapisan salinan yang salah: pesan menyebut lapisan yang ada");
+check(/children\[0\].*fontSize/.test(refusal(() => writeScreen(aiKit, { type: "screen", children: [{ type: "text", text: { fontSize: -3 } }] }))), "nilai yang salah: pesan menyebut letak dan propertinya");
+check(/layar, bingkai, atau komponen/.test(refusal(() => writeScreen(aiKit, { type: "text", text: { content: "x" } }))), "akar pohon harus layar, bingkai, atau komponen");
+check(/Warna\/Hilang/.test(refusal(() => writeScreen(aiKit, { type: "screen", children: [{ type: "rect", fills: [{ color: "#000000", opacity: 1 }], bind: { "fills.0": "Warna/Hilang" } }] }))), "variabel yang tidak ada ditolak dengan namanya");
+
+// ---------- D-6: what the AI is told: the design in words, and each job's instructions ----------
+
+const described = describeDesign(written.doc);
+check(/Masuk.*390 × 844/.test(described) && /Beranda/.test(described), "ringkasan desain: layar beserta ukurannya");
+check(/Tombol.*kumpulan varian.*Jenis: Utama, Sekunder/.test(described), "ringkasan desain: kumpulan varian dengan nilai variannya");
+check(/Warna\/Utama.*warna.*#e4262c/.test(described), "ringkasan desain: variabel dengan nilainya");
+const inspected = inspectNode(written.doc, written.rootId);
+check(/Tombol masuk.*salinan "Tombol sekunder".*Jenis=Sekunder/.test(inspected) && /Label.*"Masuk".*diubah di salinan/.test(inspected), "isi layar untuk AI: salinan, variannya, dan teks yang diubah");
+check(/Judul.*text\.color=Warna\/Utama/.test(inspected) && /Tombol daftar.*klik → "Beranda"/.test(inspected), "isi layar untuk AI: ikatan variabel dan sambungan klik, dengan nama");
+const kantin = { id: "p_kantin", name: "Kasir kantin", prompt: "Aplikasi kasir kantin sekolah", brief: null, idea: { title: "Kasir Kantin", summary: "Kasir untuk kantin sekolah." }, topology: null, design: { kind: "app" } };
+const systemTask = designSystemJob(kantin, { summary: described, wishes: "warna hijau segar, kesan ramah", references: "" });
+check(systemTask.system.includes("BWA agent: design") && /design_write_screen/.test(systemTask.system) && /variable\.create/.test(systemTask.system) && /Sistem desain/.test(systemTask.system), "pekerjaan sistem desain: alat desain, variabel, dan halaman Sistem desain");
+check(/warna hijau segar/.test(systemTask.user) && /Kasir Kantin/.test(systemTask.user) && /390/.test(systemTask.system), "keinginan pengguna dan proyeknya ikut; aplikasi memakai layar HP 390 px");
+check(/1440/.test(designSystemJob({ ...kantin, design: { kind: "website" } }, { summary: described, wishes: "", references: "" }).system), "desain website memakai layar desktop 1440 px");
+check(/44/.test(systemTask.system) && /contrast/i.test(systemTask.system) && /one main action/i.test(systemTask.system) && /design_guide/.test(systemTask.system), "aturan dari keempat sumber: target sentuh 44 px, kontras, satu aksi utama, dan alat referensi desain");
+const listTask = screenListJob(kantin, { summary: described, references: "" });
+check(/JSON/.test(listTask.system) && !/design_write_screen/.test(listTask.system), "usulan daftar layar: jawaban JSON, tanpa menulis desain");
+check(same(normalizeScreenList('```json\n[{"name":"Beranda","purpose":"Ringkasan hari ini"},{"name":"beranda","purpose":"dobel"},{"name":"Riwayat","purpose":"Penjualan lalu"}]\n```'), [{ name: "Beranda", purpose: "Ringkasan hari ini" }, { name: "Riwayat", purpose: "Penjualan lalu" }]), "daftar layar dari AI dibaca: pembungkus kode dibuang, nama ganda dibuang");
+check(refusal(() => normalizeScreenList("maaf saya tidak bisa")) !== "", "jawaban yang bukan daftar layar ditolak");
+const screensTask = designScreensJob(kantin, { summary: described, screens: [{ name: "Riwayat", purpose: "Penjualan lalu" }], references: "" });
+check(/Riwayat.*Penjualan lalu/.test(screensTask.user) && /components/i.test(screensTask.system) && /variables/i.test(screensTask.system), "pekerjaan membuat layar: layar yang dicentang, memakai komponen dan variabel yang ada");
+const reviseTask = designReviseJob(kantin, { summary: described, requests: [{ request: "Perbesar judulnya", selection: [{ id: loginKids[0].id, name: "Judul", type: "text", screen: "Masuk" }] }, { request: "Tambah tombol lupa sandi", selection: [] }], references: "" });
+check(/1\. Perbesar judulnya/.test(reviseTask.user) && new RegExp(`Judul.*${loginKids[0].id}.*Masuk`).test(reviseTask.user) && /2\. Tambah tombol lupa sandi/.test(reviseTask.user), "pekerjaan revisi: setiap permintaan bernomor, dengan lapisan yang dipilih");
+check(/only what the requests ask/i.test(reviseTask.system), "revisi hanya mengubah yang diminta");
+const reviewTask = designReviewJob(kantin, { summary: described, findings: [{ rule: "contrast", nodeId: loginKids[0].id, message: "Kontras 2,1:1" }] });
+check(/Kontras 2,1:1/.test(reviewTask.user) && /do not change/i.test(reviewTask.system), "tinjauan AI: membaca temuan audit, tanpa mengubah desain");
+
+// ---------- D-6: Audit desain: BWA's own checks (contrast, touch targets, text size, line length) ----------
+
+check(Math.abs(contrastRatio("#000000", "#ffffff") - 21) < 0.01 && Math.abs(contrastRatio("#777777", "#ffffff") - 4.48) < 0.01, "rasio kontras WCAG: hitam/putih 21:1, #777 di atas putih 4,48:1");
+const auditStart = createDocument("Audit");
+const auditPage = auditStart.pages[0];
+const auditDoc = runAll(auditStart, [
+  create("screen", auditPage, { name: "HP", fills: [{ color: "#ffffff", opacity: 1 }] }, "a_phone"),
+  create("text", "a_phone", { name: "Redup", x: 16, y: 16, text: { content: "Teks abu-abu muda", fontSize: 16, color: "#aaaaaa" } }, "a_faint"),
+  create("text", "a_phone", { name: "Besar", x: 16, y: 60, text: { content: "Judul besar", fontSize: 24, color: "#888888" } }, "a_big"),
+  create("text", "a_phone", { name: "Sedang", x: 16, y: 100, text: { content: "Isi sedang", fontSize: 16, color: "#888888" } }, "a_mid"),
+  create("frame", "a_phone", { name: "Kartu gelap", x: 16, y: 140, width: 200, height: 80, fills: [{ color: "#1d1d1f", opacity: 1 }] }, "a_card"),
+  create("text", "a_card", { name: "Putih di kartu", x: 8, y: 8, text: { content: "Terbaca", fontSize: 14, color: "#ffffff" } }, "a_onCard"),
+  create("frame", "a_phone", { name: "Tombol kecil", x: 16, y: 240, width: 120, height: 32, fills: [{ color: "#e4262c", opacity: 1 }], interactions: [{ trigger: "click", action: "back", transition: "instant", duration: 0 }] }, "a_tap"),
+  create("text", "a_phone", { name: "Catatan kaki", x: 16, y: 290, text: { content: "Syarat berlaku", fontSize: 10, color: "#1d1d1f" } }, "a_tiny"),
+  create("text", "a_phone", { name: "Tersembunyi", x: 16, y: 310, visible: false, text: { content: "x", fontSize: 8, color: "#eeeeee" } }, "a_hidden"),
+  create("screen", auditPage, { name: "Desktop", x: 500, width: 1440, height: 900, fills: [{ color: "#ffffff", opacity: 1 }] }, "a_desk"),
+  create("frame", "a_desk", { name: "Tombol kecil", x: 40, y: 40, width: 120, height: 32, interactions: [{ trigger: "click", action: "back", transition: "instant", duration: 0 }] }, "a_deskTap"),
+  create("text", "a_desk", { name: "Paragraf lebar", x: 40, y: 100, width: 800, sizing: { horizontal: "fixed", vertical: "hug" }, text: { content: "Kantin sekolah menyediakan makanan sehat setiap hari. ".repeat(4), fontSize: 16, color: "#1d1d1f" } }, "a_wide"),
+  create("text", "a_desk", { name: "Paragraf sempit", x: 40, y: 300, width: 320, sizing: { horizontal: "fixed", vertical: "hug" }, text: { content: "Kantin sekolah menyediakan makanan sehat setiap hari. ".repeat(4), fontSize: 16, color: "#1d1d1f" } }, "a_narrow"),
+]).doc;
+const found = auditDesign(auditDoc);
+const ruleOn = (id) => found.filter((f) => f.nodeId === id).map((f) => f.rule);
+check(same(ruleOn("a_faint"), ["contrast"]) && /2,3:1.*4,5:1/.test(found.find((f) => f.nodeId === "a_faint").message), "teks abu-abu muda di atas putih: kontras 2,3:1, butuh 4,5:1");
+check(ruleOn("a_big").length === 0 && same(ruleOn("a_mid"), ["contrast"]), "teks besar (24 px) cukup 3:1; warna yang sama di 16 px kurang");
+check(ruleOn("a_onCard").length === 0, "teks putih di atas kartu gelap: latarnya kartu, bukan layar");
+check(same(ruleOn("a_tap"), ["target"]) && /44/.test(found.find((f) => f.nodeId === "a_tap").message), "tombol 120 × 32 di layar HP: target sentuh minimal 44 px");
+check(ruleOn("a_deskTap").length === 0, "tombol yang sama di desktop cukup (minimal 24 px)");
+check(same(ruleOn("a_tiny"), ["text-size"]) && ruleOn("a_hidden").length === 0, "huruf 10 px terlalu kecil; lapisan tersembunyi tidak diperiksa");
+check(same(ruleOn("a_wide"), ["line-length"]) && ruleOn("a_narrow").length === 0, "paragraf 800 px berhuruf 16 px terlalu panjang per baris; 320 px pas");
+check(auditDesign(auditDoc, { screen: "a_desk" }).every((f) => f.screenId === "a_desk"), "audit satu layar saja");
+check(same(auditDesign(auditDoc, { screen: "a_desk", sizeOf: (id) => (id === "a_deskTap" ? { width: 120, height: 20 } : null) }).filter((f) => f.rule === "target").map((f) => f.nodeId), ["a_deskTap"]), "ukuran dari kanvas (hasil ukur browser) menang atas ukuran tersimpan");
+const darkAudit = runAll(auditDoc, [
+  { name: "variable.create", params: { id: "v_latar", name: "Warna/Latar", kind: "color", values: { m_terang: "#ffffff" } } },
+  { name: "variable.create", params: { id: "v_teks", name: "Warna/Teks", kind: "color", value: "#1d1d1f" } },
+  { name: "mode.create", params: { id: "m_gelap", name: "Gelap" } },
+  { name: "variable.update", params: { id: "v_latar", values: { m_gelap: "#111111" } } },
+  update("a_phone", { bindings: { "fills.0": "v_latar" } }),
+  update("a_tiny", { text: { fontSize: 14 }, bindings: { "text.color": "v_teks" } }),
+]).doc;
+check(ruleOn.call(null, "a_tiny").length !== undefined && auditDesign(darkAudit, { screen: "a_phone" }).every((f) => f.nodeId !== "a_tiny"), "variabel di mode Terang: teks gelap di latar putih lolos");
+check(auditDesign(runCommand(darkAudit, update("a_phone", { mode: "m_gelap" })).doc, { screen: "a_phone" }).some((f) => f.nodeId === "a_tiny" && f.rule === "contrast"), "layar yang sama di mode Gelap: teks yang lupa diberi warna gelap ketahuan");
+
+// ---------- D-6: a screen as one HTML page (design_screenshot now, the website in D-7) ----------
+
+const htmlDoc = runAll(written.doc, [
+  create("text", written.rootId, { name: "Peringatan", text: { content: "<b>Halo & selamat</b>" } }, "h_warn"),
+  create("icon", written.rootId, { name: "Ikon toko", icon: { name: "store" }, fills: [{ color: "#1f9d55", opacity: 1 }] }, "h_icon"),
+  create("rect", written.rootId, { name: "Sembunyi", visible: false }, "h_hidden"),
+  create("image", written.rootId, { name: "Foto", image: { src: "gambar/kue.png", fit: "cover" } }, "h_photo"),
+]).doc;
+const icons = [];
+const page1 = screenHtml(htmlDoc, written.rootId, { assetUrl: (src) => `http://127.0.0.1:9/aset/${src}`, iconSvg: (name) => (icons.push(name), `<svg data-icon="${name}"></svg>`) });
+check(page1.startsWith("<!doctype html>") && /<html lang="id">/.test(page1) && /<meta charset="utf-8">/.test(page1), "halaman HTML utuh berbahasa Indonesia");
+const order = [...page1.matchAll(/data-node="([^"]+)"/g)].map((m) => m[1]);
+check(order[0] === written.rootId && order.indexOf(loginKids[0].id) < order.indexOf(loginKids[1].id) && order.includes(loginKids[2].id), "setiap lapisan menjadi elemen bertanda data-node, berurutan seperti di desain");
+check(page1.includes("&lt;b&gt;Halo &amp; selamat&lt;/b&gt;") && !page1.includes("<b>Halo"), "isi teks aman: tanda HTML di dalam teks tidak dijalankan");
+check(/data-node="[^"]+" style="position: absolute; left: 0px; top: 0px;/.test(page1) && /background-color: rgb\(255, 255, 255\)/.test(page1), "layar di titik 0,0 halaman; gaya CSS ditulis dengan nama CSS biasa");
+check(/--v-v_utama: #e4262c/.test(page1) && /color: var\(--v-v_utama, /.test(page1), "variabel ditulis di layar, teks yang terikat membacanya lewat var()");
+check(icons.includes("store") && icons.includes("shopping-cart") && /data-icon="store"/.test(page1) && /color: rgb\(31, 157, 85\)/.test(page1), "ikon (juga di dalam salinan) menjadi SVG dengan warnanya");
+check(/data-node="h_hidden" style="display: none;"/.test(page1) && /url\(&quot;http:\/\/127\.0\.0\.1:9\/aset\/gambar\/kue\.png&quot;\)/.test(page1), "lapisan tersembunyi tidak tampil; gambar dari alamat asetnya");
+const darkHtml = screenHtml(runAll(htmlDoc, [{ name: "mode.create", params: { id: "m_gelap", name: "Gelap" } }, { name: "variable.update", params: { id: "v_utama", values: { m_gelap: "#ff8a8a" } } }, update(written.rootId, { mode: "m_gelap" })]).doc, written.rootId, {});
+check(/--v-v_utama: #ff8a8a/.test(darkHtml) && !/--v-v_utama: #e4262c/.test(darkHtml), "layar bermode Gelap memakai nilai gelapnya");
+
+// ---------- D-6: every place that names the design tools names all of them ----------
+
+check(DESIGN_TOOLS.join(" ") === "design_inspect design_write_screen design_run_command design_screenshot design_guide design_audit", "daftar alat desain ada di satu tempat, enam alat");
+const bridgeSource = fs.readFileSync("bridge/mcp-server.mjs", "utf8");
+const bridgeInstructions = bridgeSource.slice(bridgeSource.indexOf("const INSTRUCTIONS"), bridgeSource.indexOf("const server = new McpServer"));
+const jadiOtak = bridgeSource.slice(bridgeSource.indexOf('"jadi_otak"'), bridgeSource.indexOf('"kerjakan_task"'));
+const allowedTools = fs.readFileSync("plugins/bwa/skills/start/SKILL.md", "utf8").split("\n").find((l) => l.startsWith("allowed-tools:")) ?? "";
+const pendingDesignJob = chatViaBrain({ agent: "tasks", system: "s", user: "u", design: { projectId: "p_kantin" } }, 30).catch(() => {});
+const designDelivery = await waitForJob("penguji-desain", 1);
+const designClaim = designDelivery?.markdown ?? "";
+failJob("penguji-desain", designDelivery?.id ?? "", "selesai diuji");
+await pendingDesignJob;
+check(/Perancang Desain/.test(designClaim), "pekerjaan desain di antrean otak bertanda Perancang Desain");
+const designPlaces = {
+  "instruksi jembatan MCP": (t) => bridgeInstructions.includes(t),
+  "prompt jadi_otak": (t) => jadiOtak.includes(t),
+  "pendaftaran alat di jembatan": (t) => bridgeSource.includes(`"${t}",`),
+  "teks pekerjaan desain dari brainQueue": (t) => designClaim.includes(t),
+  "allowed-tools di /bwa": (t) => allowedTools.includes(`mcp__bwa__${t}`),
+  "instruksi pekerjaan desain": (t) => systemTask.system.includes(t),
+};
+for (const [place, has] of Object.entries(designPlaces)) {
+  const missing = DESIGN_TOOLS.filter((t) => !has(t));
+  check(missing.length === 0, `${place} menyebut semua alat desain${missing.length ? ` (kurang: ${missing.join(", ")})` : ""}`);
+}
+check(/Perancang Desain/.test(fs.readFileSync("src/lib/bridgeConfig.ts", "utf8")) && /Perancang Desain/.test(fs.readFileSync("plugins/bwa/codex/SKILL.md", "utf8")), "BRAIN_STARTER dan SKILL Codex mengenal pekerjaan desain");
+
 // ---------- the desain\ folder inside a website folder belongs to BWADesain, not to the website ----------
 
 const site = path.join(scratch, "situs");
@@ -827,11 +988,11 @@ const PORT = Number(process.env.DESIGN_TEST_PORT || 3917);
 const base = `http://127.0.0.1:${PORT}`;
 
 /** Starts a private BWA server on the throwaway folders, runs `body`, and stops it. Called twice to test restarting. */
-async function withServer(body) {
+async function withServer(body, env = {}) {
   const { spawn } = await import("node:child_process");
   const server = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
     cwd: path.resolve(import.meta.dirname, ".."),
-    env: { ...process.env, PORT: String(PORT), BWA_DATA_DIR: serverData, BWA_DOCUMENTS_DIR: serverDocs, BWA_DESIGN_SAVE_MS: "300" },
+    env: { ...process.env, PORT: String(PORT), BWA_DATA_DIR: serverData, BWA_DOCUMENTS_DIR: serverDocs, BWA_DESIGN_SAVE_MS: "300", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";
@@ -950,6 +1111,98 @@ await withServer(async () => {
   check(hadCopies && !fs.existsSync(versionsDir), "hapus proyek: salinan versi desain di folder data BWA ikut dihapus");
   check(fs.existsSync(path.join(serverDocs, "BWA", "Aplikasi kasir kantin", "desain", "desain.json")), "hapus proyek: folder desain di Documents tetap ada (berkas milik pengguna)");
 });
+
+// ---------- D-6: the design_* tools through the real MCP bridge, as the assistant uses them ----------
+
+await withServer(async () => {
+  const proj = await api("POST", "/projects", { prompt: "Aplikasi perpustakaan sekolah" });
+  await api("POST", `/projects/${proj.id}/design`, { kind: "app" });
+  const client = new Client({ name: "claude-code", version: "0.0.0" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve(import.meta.dirname, "..", "bridge", "mcp-server.mjs")], env: { ...process.env, BWA_URL: base, BWA_AGENT_NAME: "" } }));
+  // The design screen listens for changes like the canvas does: an event stream on the project.
+  const events = await fetch(`${base}/api/projects/${proj.id}/events`);
+  const reader = events.body.getReader();
+  let streamed = "";
+  const designEvent = (async () => {
+    for (const end = Date.now() + 8000; Date.now() < end && !streamed.includes("event: design"); ) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      streamed += new TextDecoder().decode(value);
+    }
+    return streamed.includes("event: design");
+  })();
+  try {
+    const tool = async (name, args) => {
+      const res = await client.callTool({ name, arguments: { project_id: proj.id, ...args } });
+      return { text: res.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), isError: !!res.isError, content: res.content };
+    };
+    const tools = (await client.listTools()).tools;
+    check(DESIGN_TOOLS.every((name) => tools.some((t) => t.name === name)), "jembatan MCP mendaftarkan keenam alat desain");
+    check(["design_inspect", "design_screenshot", "design_guide", "design_audit"].every((name) => tools.find((t) => t.name === name)?.annotations?.readOnlyHint === true), "alat yang hanya membaca ditandai baca saja");
+    const wrote = await tool("design_write_screen", {
+      tree: { type: "screen", name: "Katalog", layout: { mode: "column", gap: 12, padding: [24, 24, 24, 24], align: "stretch", justify: "start", wrap: false }, children: [{ type: "text", name: "Judul", text: { content: "Katalog buku", fontSize: 24, fontWeight: 700 } }, { type: "text", name: "Catatan", text: { content: "abu-abu", fontSize: 10, color: "#bbbbbb" } }] },
+    });
+    const screen = (await api("GET", `/projects/${proj.id}/design`)).doc;
+    const katalog = Object.values(screen.nodes).find((n) => n.name === "Katalog");
+    check(!wrote.isError && /Layar "Katalog".*ditulis/.test(wrote.text) && !!katalog && katalog.children.length === 2, "design_write_screen menulis layar; desain di kanvas ikut berisi layar itu");
+    check(await designEvent, "kanvas mendapat kabar perubahan desain (peristiwa design) saat AI menulis");
+    check(/Katalog.*390 × 844/.test((await tool("design_inspect", {})).text) && /Katalog buku/.test((await tool("design_inspect", { layer_id: katalog.id })).text), "design_inspect: ringkasan desain, lalu isi satu layar");
+    const changed = await tool("design_run_command", { commands: [{ name: "node.update", params: { id: katalog.children[0], props: { text: { content: "Katalog buku sekolah" } } } }] });
+    check(!changed.isError && (await api("GET", `/projects/${proj.id}/design`)).doc.nodes[katalog.children[0]].text.content === "Katalog buku sekolah", "design_run_command mengubah desain");
+    const refused = await tool("design_run_command", { commands: [{ name: "node.update", params: { id: katalog.children[0], props: { opacity: 5 } } }] });
+    check(refused.isError && /opacity/.test(refused.text), "perintah yang salah ditolak dengan alasannya");
+    const badTree = await tool("design_write_screen", { tree: { type: "screen", children: [{ type: "instance", component: "Tidak ada" }] } });
+    check(badTree.isError && /children\[0\]/.test(badTree.text), "pohon yang salah ditolak dengan letaknya");
+    const audit = await tool("design_audit", { screen_id: katalog.id });
+    check(/contrast/.test(audit.text) && /text-size/.test(audit.text), "design_audit melaporkan teks pucat dan terlalu kecil");
+    check(!(await tool("design_guide", { topic: "rekomendasi", query: "school library app" })).isError, "design_guide memberi referensi desain");
+    const shot = await tool("design_screenshot", { screen_id: katalog.id });
+    check(shot.isError && /aplikasi BWA desktop/.test(shot.text), "design_screenshot di luar aplikasi desktop: pesan jelas, bukan galat aneh");
+
+    // An AI job end to end, the test playing the assistant: BWA hands it over, the design changes, and Batalkan
+    // undoes the whole job. The job is then marked undone, so no screen (or reload) offers to undo it again.
+    const runAgent = async (p, data = {}) => {
+      const res = await fetch(`${base}/api${p}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      if (!res.ok) return { last: { type: "error", status: res.status, ...(await res.json()) } };
+      return { last: (await res.text()).trim().split("\n").map((line) => JSON.parse(line)).at(-1) };
+    };
+    const brainJob = async () => {
+      const text = (await client.callTool({ name: "wait_for_brain_job", arguments: { wait_seconds: 20 } })).content.map((c) => c.text ?? "").join("\n");
+      return { id: /job (b[0-9a-f]+)/.exec(text)?.[1], text };
+    };
+    const answer = (job, output) => client.callTool({ name: "submit_brain_result", arguments: { job_id: job.id, output } });
+    const title = katalog.children[0];
+    const revising = runAgent(`/projects/${proj.id}/agents/design/revise`, { request: "Perbesar judul", selection: [title] });
+    const reviseJob = await brainJob();
+    check(/Perancang Desain/.test(reviseJob.text) && reviseJob.text.includes(title) && reviseJob.text.includes("Perbesar judul"), "Kirim dari kolom AI sampai ke asisten sebagai pekerjaan Perancang Desain, dengan lapisan terpilih");
+    await tool("design_run_command", { commands: [{ name: "node.update", params: { id: title, props: { text: { fontSize: 32 } } } }] });
+    await answer(reviseJob, "Judul diperbesar menjadi 32 px.");
+    const revised = await revising;
+    let state = (await api("GET", `/projects/${proj.id}`)).design;
+    check(
+      revised.last.type === "done" && state.lastJob?.kind === "revise" && /32 px/.test(state.lastJob.summary ?? "") && typeof state.lastJob.beforeVersion === "number" && !state.lastJob.undone,
+      "pekerjaan AI selesai: ringkasannya dan versi sebelum pekerjaan tersimpan",
+    );
+    const back = await api("POST", `/projects/${proj.id}/design/versions/${state.lastJob.beforeVersion}/restore`);
+    check(back.doc?.nodes?.[title]?.text?.fontSize === 24 && back.design?.lastJob?.undone === true, "Batalkan pekerjaan AI: desain kembali, dan pekerjaannya ditandai sudah dibatalkan");
+
+    const making = runAgent(`/projects/${proj.id}/agents/design/system`, { wishes: "hijau toska" });
+    const systemJob = await brainJob();
+    await tool("design_run_command", { commands: [{ name: "variable.create", params: { name: "Warna/Utama", kind: "color", value: "#0f766e" } }] });
+    await answer(systemJob, "Sistem desain dibuat.");
+    await making;
+    state = (await api("GET", `/projects/${proj.id}`)).design;
+    check(state.system === "draft", "sistem desain dari AI menunggu disetujui");
+    const unmade = await api("POST", `/projects/${proj.id}/design/versions/${state.lastJob.beforeVersion}/restore`);
+    check(
+      Object.keys(unmade.doc?.variables ?? { x: 1 }).length === 0 && unmade.design?.system === null && unmade.design.lastJob?.undone === true,
+      "Batalkan sistem desain: variabelnya hilang dan asisten kembali ke langkah 1, bukan menawarkan Setujui",
+    );
+  } finally {
+    await reader.cancel().catch(() => {});
+    await client.close();
+  }
+}, { BWA_PROVIDER: "mcp" });
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);

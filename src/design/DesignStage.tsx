@@ -11,12 +11,13 @@ import {
   Image as ImageIcon,
   MousePointer2,
   Redo2,
-  Search,
   Smartphone,
   Square,
   Star,
   Type,
   Play,
+  ShieldCheck,
+  Sparkles,
   Undo2,
 } from "lucide-react";
 import { inCopy, isMainComponent, newNodeId, type Command, type DesignDocument } from "../../shared/design/index";
@@ -32,6 +33,10 @@ import { PaletteDialog } from "./PaletteDialog";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { VariablesDialog } from "./VariablesDialog";
 import { PlayMode } from "./PlayMode";
+import { AiBar } from "./AiBar";
+import { AssistantPanel } from "./AssistantPanel";
+import { AuditPanel } from "./AuditPanel";
+import { useDesignAi } from "./useDesignAi";
 import { NEW_LINK } from "./PrototypePanel";
 import type { RightTab } from "./PropertiesPanel";
 import { isScreen } from "../../shared/design/prototype";
@@ -68,7 +73,7 @@ const typing = (e: KeyboardEvent) => {
   return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
 };
 
-export default function DesignStage({ project }: { project: Project }) {
+export default function DesignStage({ project, setProject }: { project: Project; setProject: (p: Project) => void }) {
   const toast = useToast();
   const id = project.id;
   const [data, setData] = useState<DesignView | null>(null);
@@ -83,6 +88,9 @@ export default function DesignStage({ project }: { project: Project }) {
   const [leftTab, setLeftTab] = useState<LeftTab>("layers");
   const [variablesOpen, setVariablesOpen] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>("design");
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const ai = useDesignAi(project.id, setProject);
   /** Play mode, from this screen (or the page's start screen when undefined) */
   const [playing, setPlaying] = useState<{ from?: string } | null>(null);
   const [editingText, setEditingText] = useState<string | null>(null);
@@ -243,6 +251,55 @@ export default function DesignStage({ project }: { project: Project }) {
     if (ok) setSelection([id]);
   };
 
+  // The AI's changes reach the canvas as they happen: BWA announces each one, and the design is loaded again (one load
+  // at a time; a change during a load loads once more afterwards).
+  useEffect(() => {
+    const events = new EventSource(`/api/projects/${id}/events`);
+    let loading = false;
+    let again = false;
+    const reload = async () => {
+      if (loading) return void (again = true);
+      loading = true;
+      try {
+        do {
+          again = false;
+          setData(await api.design(id));
+        } while (again);
+      } catch {
+        // The next change loads it again.
+      } finally {
+        loading = false;
+      }
+    };
+    events.addEventListener("design", () => void reload());
+    return () => events.close();
+  }, [id]);
+
+  /** An AI job from the command bar, the assistant or the audit; the design is loaded again when it ends. */
+  const runAi = async (label: string, path: string, body?: unknown) => {
+    await ai.start(label, path, body);
+    try {
+      setData(await api.design(id));
+    } catch {
+      // The live updates bring it.
+    }
+  };
+  /** Batalkan: back to the version saved just before an AI job. Whether it worked, so the bar can drop its note. */
+  const undoJob = async (n: number): Promise<boolean> => {
+    try {
+      const view = await api.restoreDesign(id, n);
+      setData(view);
+      // Our own request does not come back as a project event: the job's "undone" mark and the assistant's steps
+      // come with the answer instead.
+      setProject({ ...project, design: view.design });
+      toast("Desain dikembalikan ke sebelum pekerjaan AI.", "success");
+      return true;
+    } catch (err) {
+      toast((err as Error).message, "error");
+      return false;
+    }
+  };
+
   /** Play from the selected screen (the one the selection is on), else from the page's start screen. */
   const play = () => {
     if (!doc || !pageId) return;
@@ -321,6 +378,10 @@ export default function DesignStage({ project }: { project: Project }) {
         if (!copy?.componentId) return toast("Pilih salinan komponen dulu.", "error");
         return goTo(copy.componentId);
       }
+      case "ai.assistant":
+        return setAssistantOpen(true);
+      case "ai.audit":
+        return setAuditOpen(true);
       case "view.play":
         return play();
       case "view.prototype":
@@ -487,6 +548,12 @@ export default function DesignStage({ project }: { project: Project }) {
           <button type="button" className="design-icon-btn" disabled={!data.canRedo} onClick={() => void undo(true)} title={data.canRedo ? `Ulangi ${data.redoLabel} (Ctrl+Y)` : "Tidak ada yang bisa diulangi"} aria-label="Ulangi">
             <Redo2 size={16} />
           </button>
+          <button type="button" className={cx("design-icon-btn", assistantOpen && "is-active")} onClick={() => (setAuditOpen(false), setAssistantOpen((o) => !o))} title="Buat desain dengan AI" aria-label="Buat desain dengan AI">
+            <Sparkles size={16} />
+          </button>
+          <button type="button" className={cx("design-icon-btn", auditOpen && "is-active")} onClick={() => (setAssistantOpen(false), setAuditOpen((o) => !o))} title="Audit desain" aria-label="Audit desain">
+            <ShieldCheck size={16} />
+          </button>
           <button type="button" className="design-icon-btn" onClick={play} title="Putar prototipe (Ctrl+Alt+Enter)" aria-label="Putar prototipe">
             <Play size={16} />
           </button>
@@ -552,12 +619,41 @@ export default function DesignStage({ project }: { project: Project }) {
       {playing && <PlayMode doc={doc} pageId={pageId} from={playing.from} assetUrl={(src) => `/api/projects/${id}/design/${src}`} onClose={() => setPlaying(null)} />}
 
       {/* The command bar: the palette now; in stage D-6 it also takes requests for the AI. */}
-      <button type="button" className="design-command-bar" onClick={() => setPalette(true)}>
-        <Search size={15} />
-        <span>Cari perintah…</span>
-        <span className="kbd">/</span>
-        <span className="kbd">Ctrl+K</span>
-      </button>
+      <AiBar
+        project={project}
+        doc={doc}
+        selection={selection}
+        running={ai.running}
+        error={ai.error}
+        onClearError={ai.clearError}
+        onSend={(body) => void runAi("Revisi", "/agents/design/revise", body)}
+        onCancel={ai.cancel}
+        onPalette={() => setPalette(true)}
+        onUndoJob={undoJob}
+        setProject={setProject}
+        onRefuse={(message) => toast(message, "error")}
+      />
+      {assistantOpen && (
+        <AssistantPanel
+          project={project}
+          busy={!!ai.running}
+          onRun={(label, path, body) => void runAi(label, path, body)}
+          onApprove={() => void api.approveDesignSystem(id).then(setProject, (err: Error) => toast(err.message, "error"))}
+          onClose={() => setAssistantOpen(false)}
+        />
+      )}
+      {auditOpen && (
+        <AuditPanel
+          project={project}
+          doc={doc}
+          pageId={pageId}
+          zoom={viewport.zoom}
+          busy={!!ai.running}
+          onGoTo={goTo}
+          onReview={(findings) => void runAi("Tinjauan", "/agents/design/review", { findings })}
+          onClose={() => setAuditOpen(false)}
+        />
+      )}
 
       <PaletteDialog open={palette} onClose={() => setPalette(false)} onRun={perform} />
       <input

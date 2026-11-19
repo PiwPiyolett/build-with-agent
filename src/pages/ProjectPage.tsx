@@ -54,7 +54,7 @@ export function ProjectPage({ id, stage }: { id: string; stage: Stage | null }) 
   if (shown === "design") {
     return (
       <Suspense fallback={<div className="design-shell items-center justify-center text-steel">Memuat BWADesain…</div>}>
-        <DesignStage project={project} />
+        <DesignStage project={project} setProject={setProject} />
       </Suspense>
     );
   }
