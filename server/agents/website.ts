@@ -37,6 +37,15 @@ const DESIGN_REVISE = `Design:
 - Keep the site's existing design system: its colours, fonts, spacing and components. New parts must look as if they were always there.
 - Call website_design_guide or website_use_font only when a request asks for a new style or a new font.`;
 
+/** Jadikan website: the look is the user's BWADesain design, already written by BWA; the AI adds what it lacks. */
+const DESIGN_KEEP = `Design (the user's own, from BWADesain):
+- Keep its layout, colours, type, spacing, pictures and wording exactly. Do not redesign it and do not call website_design_guide.
+- Keep the class names, the data-gerak, data-lanjut and data-jeda attributes, css/desain.css and js/gerak.js (BWA's motion player). Put your own CSS after the design's rules or in a new CSS file.
+What to add:
+- Phones and tablets: the pages are as wide as the design. Add media queries so every page reflows on narrow screens without scrolling sideways: fixed widths become fluid, rows may stack.
+- Links: buttons and menu items that clearly lead to another page link to it (the design's own clicks already are links), and a menu button on phones when a header has several links.
+- Meaning and access: header, nav, main and footer where they clearly fit, alt text, labels for form fields, visible keyboard focus. None of it may change how the pages look.`;
+
 /** The rules every website job shares: the tools, what a BWA website is, the design rules, and how to finish. */
 function rules(projectId: string, task: string, design: string): string {
   return `BWA agent: website
@@ -118,6 +127,38 @@ export function buildJob(project: Project, { wishes, files, rebuild, references 
     .join("\n\n");
   return {
     system: rules(project.id, "You build the user's whole website in one job, writing every file yourself.", DESIGN_BUILD),
+    user,
+    references: references !== "",
+  };
+}
+
+export interface FromDesignOptions {
+  /** the pages BWA wrote, the start page first */
+  pages: { file: string; title: string }[];
+  fonts: { family: string; weights: number[] }[];
+  /** the widest screen, px */
+  width: number;
+  files: WebsiteFile[];
+  references?: string;
+}
+
+/** Jadikan website: BWA has written the pages from the design; the AI makes them a working website. */
+export function fromDesignJob(project: Project, { pages, fonts, width, files, references = "" }: FromDesignOptions): WebsiteJob {
+  const user = [
+    ...projectText(project),
+    `BWA has just written these pages from the user's BWADesain design, exactly as they look there:\n${pages.map((p) => `- ${p.file}: screen "${p.title}"`).join("\n")}\nShared styles: css/desain.css (the design's variables are in :root). Motion: js/gerak.js plays the data-gerak attributes.`,
+    `The design is ${width} px wide.`,
+    fonts.length
+      ? `Fonts the design uses: ${fonts.map((f) => `${f.family} ${f.weights.join("/")}`).join(", ")}. Install each with website_use_font (same family and weights) and link it, so the pages look the same without the internet.`
+      : "",
+    references,
+    `Files in the website folder now:\n${filesText(files)}`,
+    "Read the pages and css/desain.css first, then make the changes.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    system: rules(project.id, "BWA has just written this website from the user's BWADesain design. Keep how it looks and add what a working website needs.", DESIGN_KEEP),
     user,
     references: references !== "",
   };

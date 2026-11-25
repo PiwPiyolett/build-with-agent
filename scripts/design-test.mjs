@@ -14,7 +14,14 @@ import { packDesign, unpackDesign } from "../server/design/bundle.ts";
 import { nodeStyle, variableStyle } from "../shared/design/css.ts";
 import { motionPlan, textPieces } from "../shared/design/motion.ts";
 import { writeScreen } from "../shared/design/tree.ts";
-import { describeDesign, inspectNode } from "../shared/design/describe.ts";
+import { describeDesign, inspectNode, screenList } from "../shared/design/describe.ts";
+import { designScreenMarkdown } from "../shared/design/forCode.ts";
+import { designSite } from "../shared/design/site.ts";
+import { screenSvg } from "../shared/design/svg.ts";
+import { mergePdfs } from "../server/design/pdf.ts";
+import { PDFDocument } from "pdf-lib";
+import { normalizePlan, tasksPrompt } from "../server/agents/tasks.ts";
+import { contextMarkdown, taskMarkdown } from "../server/context.ts";
 import { auditDesign, contrastRatio } from "../shared/design/audit.ts";
 import { screenHtml } from "../shared/design/html.ts";
 import { DESIGN_TOOLS } from "../shared/designTools.ts";
@@ -871,6 +878,168 @@ for (const [place, has] of Object.entries(designPlaces)) {
 }
 check(/Perancang Desain/.test(fs.readFileSync("src/lib/bridgeConfig.ts", "utf8")) && /Perancang Desain/.test(fs.readFileSync("plugins/bwa/codex/SKILL.md", "utf8")), "BRAIN_STARTER dan SKILL Codex mengenal pekerjaan desain");
 
+// ---------- D-7: tasks that build a screen point at it, and the coding agent reads it (get_design_screen) ----------
+
+const designed = screenList(written.doc);
+check(designed.some((s) => s.id === written.rootId && s.name === "Masuk" && s.width === 390 && s.height === 844) && designed.some((s) => s.id === "s_home" && s.name === "Beranda"), "daftar layar desain: nama, id, dan ukurannya");
+const planBrief = { name: "Kasir Kantin", oneLiner: "Kasir kantin sekolah", problem: "Antre lama", solution: "Kasir di HP", targetUsers: ["Penjual kantin"], platforms: ["Android"], coreValue: "Cepat", keyCapabilities: ["Catat penjualan"], monetization: "Gratis", techStack: ["Flutter"], mvpScope: "Penjualan harian", constraints: [] };
+const planProject = { ...kantin, brief: planBrief, topology: { name: "Kasir", nodes: [{ id: "f_masuk", kind: "feature", label: "Masuk", description: "Masuk dengan nomor HP", parentId: null, priority: "must" }], links: [] }, phases: [], tasks: [], prd: null };
+const planPrompt = tasksPrompt(planProject, { references: "", screens: designed });
+check(/Design screens/.test(planPrompt.user) && planPrompt.user.includes(`Masuk (${written.rootId})`) && /"screens"/.test(planPrompt.system), "Agent 3 melihat daftar layar desain dan diminta menautkan task ke layarnya");
+const planPromptPlain = tasksPrompt(planProject, { references: "", screens: [] });
+check(!/Design screens/.test(planPromptPlain.user) && !/"screens"/.test(planPromptPlain.system), "tanpa desain, instruksi Agent 3 tidak berubah");
+const plan = normalizePlan(
+  {
+    phases: [{ id: "P1", name: "MVP" }],
+    tasks: [
+      { id: "T1", title: "Bangun layar masuk", phaseId: "P1", type: "frontend", screens: [written.rootId, "beranda", "Hilang", written.rootId] },
+      { id: "T2", title: "Siapkan basis data", phaseId: "P1", type: "database" },
+    ],
+  },
+  planProject.topology,
+  designed,
+);
+check(same(plan.tasks[0].screens, [{ id: written.rootId, name: "Masuk" }, { id: "s_home", name: "Beranda" }]), "task ditautkan ke layar lewat id atau nama; yang tidak ada dan yang dobel dibuang");
+check(same(plan.tasks[1].screens, []), "task tanpa layar: daftar kosong");
+const plannedProject = { ...planProject, phases: plan.phases, tasks: plan.tasks };
+const taskMd = taskMarkdown(plannedProject, plan.tasks[0]);
+check(/### Design screens/.test(taskMd) && taskMd.includes(written.rootId) && /get_design_screen/.test(taskMd), "task untuk agent coding menyebut layarnya dan cara membacanya (get_design_screen)");
+check(!/Design screens/.test(taskMarkdown(plannedProject, plan.tasks[1])), "task tanpa layar tidak menyebut desain");
+const contextMd = contextMarkdown(plannedProject, designed);
+check(/## Design/.test(contextMd) && /get_design_screen/.test(contextMd) && contextMd.includes(`Masuk (${written.rootId})`), "konteks proyek untuk agent coding menyebut desain dan layar-layarnya");
+check(!/## Design/.test(contextMarkdown(plannedProject)), "proyek tanpa desain: konteksnya tidak berubah");
+
+const forCode = designScreenMarkdown(htmlDoc, written.rootId, { picture: false });
+check(/^# Screen "Masuk" \[[^\]]+\] · 390 × 844/.test(forCode), "get_design_screen: judulnya nama, id, dan ukuran layar");
+check(/Beranda/.test(forCode.split("\n").slice(0, 4).join("\n")), "layar lain disebut di awal, untuk sambungan antarlayar");
+check(/Warna\/Utama.*--v-v_utama.*#e4262c/.test(forCode), "token desain: nama variabel, nama CSS-nya, dan nilainya");
+check(/Masuk ke Kantin/.test(forCode) && /```html[\s\S]*data-node[\s\S]*```/.test(forCode), "struktur lapisan dan HTML/CSS acuan");
+check(/<!-- icon: store \(Lucide\) -->/.test(forCode) && !/<svg/.test(forCode), "ikon disebut namanya (Lucide), bukan SVG panjang");
+check(/desktop app/i.test(forCode) && !/desktop app/i.test(designScreenMarkdown(htmlDoc, written.rootId, { picture: true })), "tanpa gambar, dijelaskan bahwa gambar hanya ada di aplikasi desktop");
+check(/cut at 400 characters/.test(designScreenMarkdown(htmlDoc, written.rootId, { picture: false, maxHtml: 400 })), "HTML acuan yang terlalu panjang dipotong dengan catatan");
+check(
+  bridgeSource.includes('"get_design_screen",') && allowedTools.includes("mcp__bwa__get_design_screen") && /get_design_screen/.test(fs.readFileSync("plugins/bwa/codex/SKILL.md", "utf8")),
+  "get_design_screen terdaftar di jembatan, allowed-tools /bwa, dan SKILL Codex",
+);
+
+// ---------- D-7: the design becomes website files, the same every time (pages, one CSS file, links, motion) ----------
+
+const masuk = written.rootId;
+const siteDoc = runAll(htmlDoc, [
+  { name: "mode.create", params: { id: "m_gelap", name: "Gelap" } },
+  { name: "variable.update", params: { id: "v_utama", values: { m_gelap: "#ff8a8a" } } },
+  update(kitPage, { flowStart: "s_home" }),
+  update("s_home", { fills: [{ color: "#ffffff", opacity: 1 }], interactions: [{ trigger: "after-delay", delay: 1500, action: "navigate", target: masuk, transition: "fade", duration: 300 }] }),
+  update(masuk, { mode: "m_gelap" }),
+  update(loginKids[0].id, { motion: { enter: { preset: "fade-up", duration: 400, delay: 0 }, text: { preset: "letters", duration: 300, delay: 0 } } }),
+  update(loginKids[1].id, {
+    fills: [{ color: "#e4262c", opacity: 1 }, { color: "#1f9d55", opacity: 1 }],
+    motion: { hover: { preset: "lift", duration: 200, delay: 0 }, loop: { preset: "gradient", duration: 4000, delay: 0 } },
+  }),
+  update(loginKids[3].id, { interactions: [{ trigger: "click", action: "back", transition: "instant", duration: 0 }] }),
+]).doc;
+const siteIcons = [];
+const webOut = designSite(siteDoc, { iconSvg: (name) => (siteIcons.push(name), `<svg data-icon="${name}"></svg>`) });
+const fileOf = (p) => webOut.files.find((f) => f.path === p)?.content ?? "";
+check(same(webOut.pages.map((p) => p.file), ["index.html", "masuk.html"]) && webOut.pages[0].screenId === "s_home", "setiap layar satu halaman; layar awal menjadi index.html, yang lain dinamai dari layarnya");
+check(same(webOut.files.map((f) => f.path).sort(), ["css/desain.css", "index.html", "js/gerak.js", "masuk.html"]), "berkas website: halaman, satu CSS bersama, dan js/gerak.js karena ada gerak");
+const masukHtml = fileOf("masuk.html");
+check(masukHtml.startsWith("<!doctype html>") && /<html lang="id">/.test(masukHtml) && /<link rel="stylesheet" href="css\/desain.css">/.test(masukHtml) && /<script src="js\/gerak.js" defer><\/script>/.test(masukHtml), "halaman utuh: bahasa Indonesia, CSS bersama, dan skrip gerak");
+check(/<h1 class="masuk__judul"[^>]*>Masuk ke Kantin<\/h1>/.test(masukHtml), "teks terbesar menjadi h1, kelasnya dari nama layar dan lapisan");
+check(masukHtml.includes("&lt;b&gt;Halo &amp; selamat&lt;/b&gt;") && !masukHtml.includes("Sembunyi") && !/class="masuk__sembunyi/.test(masukHtml), "teks aman; lapisan tersembunyi tidak ditulis");
+check(/<a class="masuk__tombol-daftar[^"]*" href="javascript:history\.back\(\)"/.test(masukHtml), "klik \"kembali\" menjadi tautan kembali");
+check(/class="masuk__ikon-toko[^"]*" aria-hidden="true"><svg data-icon="store">/.test(masukHtml) && siteIcons.includes("shopping-cart"), "ikon menjadi SVG, juga di dalam salinan komponen");
+check(/class="masuk__foto[^"]*" role="img" aria-label="Foto"/.test(masukHtml) && same(webOut.pictures, ["gambar/kue.png"]), "gambar berlabel, dan daftar gambar yang perlu disalin");
+check(/class="masuk mode-gelap"/.test(masukHtml), "layar bermode Gelap memakai kelas modenya");
+const gerakAttr = /class="masuk__judul"[^>]*data-gerak="([^"]+)"/.exec(masukHtml)?.[1] ?? "";
+const gerak = gerakAttr ? JSON.parse(gerakAttr.replace(/&quot;/g, '"').replace(/&amp;/g, "&")) : [];
+check(same(gerak.map((g) => g.slot), ["enter", "text"]) && same(gerak[0].keyframes, motionPlan("enter", { preset: "fade-up", duration: 400, delay: 0 }, { reducedMotion: false }).keyframes) && gerak[1].preset === "letters", "gerak lapisan ditulis di data-gerak, dengan keyframes yang sama persis dari pustaka gerak");
+const indexHtml = fileOf("index.html");
+check(/data-lanjut="masuk.html" data-jeda="1500"/.test(indexHtml), "layar pembuka yang pindah sendiri: tujuan dan jedanya untuk gerak.js");
+const css = fileOf("css/desain.css");
+check(/:root \{[^}]*--warna-utama: #e4262c;/.test(css) && /\.mode-gelap \{[^}]*--warna-utama: #ff8a8a;/.test(css), "variabel menjadi CSS custom properties bernama (--warna-utama), dengan mode Gelap");
+check(/\.masuk__judul \{[^}]*color: var\(--warna-utama, /.test(css) && !/--v-v_utama/.test(css), "lapisan yang terikat variabel memakai nama variabelnya");
+check(/\.masuk \{[^}]*position: relative;[^}]*margin: 0 auto;[^}]*max-width: 390px;[^}]*min-height: 844px;/.test(css) && !/\.masuk \{[^}]*position: absolute/.test(css), "layar menjadi halaman di tengah selebar desainnya, dan boleh memanjang");
+check(/\.masuk__kolom-nomor-hp \{[^}]*background-size: 200% 200%/.test(css) && /@view-transition \{ navigation: auto; \}/.test(css), "gradien bergerak di CSS; transisi pudar antarhalaman lewat view transition");
+const runtime = fileOf("js/gerak.js");
+check(/prefers-reduced-motion: reduce/.test(runtime) && /IntersectionObserver/.test(runtime) && /data-lanjut/.test(runtime) && /pointerenter/.test(runtime), "gerak.js: menghormati kurangi gerak, saat digulir, pindah otomatis, dan hover");
+check(
+  /function settle\([^)]*\) \{[\s\S]*?setTimeout\([\s\S]*?\.finish\(\)/.test(runtime) && /settle\(anims,/.test(runtime) && /if \(g\.slot === "enter"\) settle\(\[animation\]/.test(runtime),
+  "gerak.js: isi yang masuk dengan gerak tetap muncul walau jendela tidak menggambar (animasinya diselesaikan setelah waktunya)",
+);
+check(same(designSite(siteDoc, { iconSvg: (name) => `<svg data-icon="${name}"></svg>` }), webOut), "hasilnya sama persis setiap kali (pasti)");
+check(!designSite(htmlDoc, {}).files.some((f) => f.path === "js/gerak.js"), "tanpa gerak dan tanpa pindah otomatis: tidak ada js/gerak.js");
+check(webOut.fonts.length === 1 && webOut.fonts[0].family === "Inter" && [400, 700].every((w) => webOut.fonts[0].weights.includes(w)), "huruf yang dipakai beserta ketebalannya, untuk diunduh ke folder website");
+
+const twinStart = createDocument("Kembar");
+const twins = runAll(twinStart, [
+  { name: "variable.create", params: { name: "Warna/Utama", kind: "color", value: "#e4262c" } },
+  { name: "mode.create", params: { id: "m_gelap", name: "Gelap" } },
+  create("screen", twinStart.pages[0], { name: "Beranda", width: 390 }, "t_one"),
+  create("text", "t_one", { name: "Judul", x: 10, text: { content: "Satu" } }, "t_oneText"),
+  create("screen", twinStart.pages[0], { name: "beranda", width: 1440 }, "t_two"),
+  create("text", "t_two", { name: "Judul", x: 99, text: { content: "Dua" } }, "t_twoText"),
+  create("screen", twinStart.pages[0], { name: "Mode gelap" }, "t_mode"),
+  create("screen", twinStart.pages[0], { name: "CON" }, "t_con"),
+]).doc;
+const twinSite = designSite(twins);
+const twinCss = twinSite.files.find((x) => x.path === "css/desain.css").content;
+const ruleNames = [...twinCss.matchAll(/^\.([\w-]+) \{/gm)].map((m) => m[1]);
+check(new Set(ruleNames).size === ruleNames.length, "layar bernama sama tidak berebut kelas CSS" + (new Set(ruleNames).size === ruleNames.length ? "" : " (dobel: " + ruleNames.filter((r, i) => ruleNames.indexOf(r) !== i).join(", ") + ")"));
+check(!twinSite.pages.some((x) => /^(con|prn|aux|nul|com\d|lpt\d)\./i.test(x.file)), "nama layar yang terlarang di Windows (CON) tidak jadi nama berkas");
+
+// ---------- D-7: export a screen as SVG with real shapes and text (positions measured by the desktop app) ----------
+
+const svgStart = createDocument("Ekspor");
+const svgPage = svgStart.pages[0];
+const svgDoc = runAll(svgStart, [
+  { name: "variable.create", params: { id: "v_merah", name: "Warna/Merah", kind: "color", value: "#e4262c" } },
+  { name: "mode.create", params: { id: "m_gelap", name: "Gelap" } },
+  { name: "variable.update", params: { id: "v_merah", values: { m_gelap: "#ff8a8a" } } },
+  create("screen", svgPage, { name: "Beranda", fills: [{ color: "#ffffff", opacity: 1 }] }, "x_scr"),
+  create("rect", "x_scr", { name: "Kartu", x: 24, y: 24, width: 200, height: 80, radius: 12, fills: [{ color: "#000000", opacity: 1 }], bindings: { "fills.0": "v_merah" }, strokes: [{ color: "#1d1d1f", width: 2 }], shadows: [{ x: 0, y: 4, blur: 12, spread: 0, color: "#00000040" }] }, "x_card"),
+  create("ellipse", "x_scr", { name: "Bulat", x: 240, y: 24, width: 60, height: 40, fills: [{ color: "#1f9d55", opacity: 1 }] }, "x_dot"),
+  create("text", "x_scr", { name: "Sapaan", x: 24, y: 120, width: 300, sizing: { horizontal: "fixed", vertical: "hug" }, text: { content: "Halo & <dunia> kantin", fontSize: 18, fontWeight: 700, color: "#1d1d1f" } }, "x_text"),
+  create("image", "x_scr", { name: "Foto", x: 24, y: 200, width: 120, height: 90, image: { src: "gambar/kue.png", fit: "cover" } }, "x_img"),
+  create("icon", "x_scr", { name: "Ikon", x: 160, y: 200, width: 24, height: 24, icon: { name: "store" }, fills: [{ color: "#1f9d55", opacity: 1 }] }, "x_icon"),
+  create("rect", "x_scr", { name: "Sembunyi", x: 0, y: 0, visible: false }, "x_hidden"),
+  create("frame", "x_scr", { name: "Bingkai", x: 24, y: 320, width: 100, height: 50, opacity: 0.5, fills: [{ color: "#eeeeee", opacity: 1 }, { color: "#00000020", opacity: 1 }] }, "x_frame"),
+  create("rect", "x_frame", { name: "Keluar", x: 60, y: 10, width: 100, height: 20, fills: [{ color: "#2563eb", opacity: 1 }] }, "x_out"),
+]).doc;
+const kotak = (x, y, width, height) => ({ x, y, width, height });
+const measured = {
+  boxes: { x_scr: kotak(0, 0, 390, 844), x_card: kotak(24, 24, 200, 80), x_dot: kotak(240, 24, 60, 40), x_text: kotak(24, 120, 300, 50), x_img: kotak(24, 200, 120, 90), x_icon: kotak(160, 200, 24, 24), x_frame: kotak(24, 320, 100, 50), x_out: kotak(84, 330, 100, 20) },
+  lines: { x_text: [{ text: "Halo & <dunia>", x: 24, y: 139 }, { text: "kantin", x: 24, y: 164 }] },
+};
+const svg = screenSvg(svgDoc, "x_scr", measured, { imageHref: (src) => `data:image/png;base64,${src.length}`, iconSvg: (name) => `<svg viewBox="0 0 24 24" data-icon="${name}"><path d="M1 1h22"/></svg>` });
+check(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844"'), "SVG selebar dan setinggi layar");
+check(/<rect x="0" y="0" width="390" height="844" fill="#ffffff"/.test(svg), "latar layar menjadi kotak berwarna");
+check(/<rect x="24" y="24" width="200" height="80" rx="12" fill="#e4262c"/.test(svg) && !/var\(/.test(svg), "warna dari variabel menjadi nilai nyata (aplikasi desain tidak mengenal variabel CSS)");
+check(/<rect x="25" y="25" width="198" height="78" rx="11" fill="none" stroke="#1d1d1f" stroke-width="2"/.test(svg), "garis di dalam bentuk, seperti di kanvas");
+check(/<filter id="[^"]+"[^>]*><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.251"/.test(svg), "bayangan menjadi filter SVG");
+check(/<ellipse cx="270" cy="44" rx="30" ry="20" fill="#1f9d55"/.test(svg), "elips menjadi elips");
+check(/<text font-family="Inter, [^"]*" font-size="18" font-weight="700" fill="#1d1d1f"><tspan x="24" y="139">Halo &amp; &lt;dunia&gt;<\/tspan><tspan x="24" y="164">kantin<\/tspan><\/text>/.test(svg), "teks asli per baris, di posisi hasil ukur, dengan isinya aman");
+check(/<image href="data:image\/png;base64,14" x="24" y="200" width="120" height="90" preserveAspectRatio="xMidYMid slice"/.test(svg), "gambar disematkan, menutupi kotaknya (cover)");
+check(/<svg x="160" y="200" width="24" height="24" viewBox="0 0 24 24" data-icon="store" color="#1f9d55"/.test(svg), "ikon menjadi SVG bersarang di tempatnya, dengan warnanya");
+check(!/Sembunyi/.test(svg) && (svg.match(/<rect /g) ?? []).length === 7, "lapisan tersembunyi tidak digambar");
+check(/<g opacity="0.5" clip-path="url\(#[^)]+\)">/.test(svg) && /<clipPath id="[^"]+"><rect x="24" y="320" width="100" height="50"\/><\/clipPath>/.test(svg), "bingkai memotong isinya dan transparansinya ikut");
+check(svg.indexOf('fill="#eeeeee"') < svg.indexOf('fill="#000000" fill-opacity="0.125"') && svg.indexOf('fill="#000000" fill-opacity="0.125"') < svg.indexOf('fill="#2563eb"'), "isi bertumpuk (yang terakhir di atas), lalu isi bingkai");
+const darkSvg = screenSvg(runCommand(svgDoc, update("x_scr", { mode: "m_gelap" })).doc, "x_scr", measured, {});
+check(/fill="#ff8a8a"/.test(darkSvg) && !/fill="#e4262c"/.test(darkSvg), "layar bermode Gelap memakai warna gelapnya");
+const roundSvg = screenSvg(runCommand(svgDoc, update("x_img", { radius: 45 })).doc, "x_scr", measured, {});
+const roundClip = /<clipPath id="([^"]+)"><rect x="24" y="200" width="120" height="90" rx="45"\/><\/clipPath>/.exec(roundSvg)?.[1];
+check(!!roundClip && new RegExp(`<image [^>]*clip-path="url\\(#${roundClip}\\)"`).test(roundSvg), "gambar bersudut bulat ikut dipotong bulat di SVG");
+
+// ---------- D-7: one PDF of every screen ----------
+
+const pdfOf = async (w, h) => {
+  const one = await PDFDocument.create();
+  one.addPage([w, h]);
+  return one.save();
+};
+const mergedPdf = await PDFDocument.load(await mergePdfs([await pdfOf(292.5, 633), await pdfOf(1080, 675)]));
+check(mergedPdf.getPageCount() === 2 && same(mergedPdf.getPages().map((p) => [p.getWidth(), p.getHeight()]), [[292.5, 633], [1080, 675]]), "PDF semua layar: satu halaman per layar, ukurannya masing-masing");
+
 // ---------- the desain\ folder inside a website folder belongs to BWADesain, not to the website ----------
 
 const site = path.join(scratch, "situs");
@@ -922,6 +1091,47 @@ for (const [what, run] of Object.entries(bundleRefusals)) {
   const message = refusal(run);
   check(message !== "" && !/TypeError|Cannot read|invalid zip data/i.test(message), `.bwadesain ditolak: ${what}${message ? ` ("${message.slice(0, 90)}")` : ""}`);
 }
+
+// ---------- D-7: a design from someone else cannot reach other files, the internet, or the website's CSS ----------
+
+const unsafeImage = (src) => runCommand(built, create("image", "n_card1", { name: "Logo", image: { src, fit: "cover" } }, "n_unsafe"));
+for (const [what, src] of Object.entries({ "naik folder": "gambar/../../rahasia.png", "alamat internet": "https://contoh.test/x.png", "berkas lain di komputer": "C:/Users/guru/foto.png", "sisipan CSS": 'gambar/a.png") } body{display:none} x{a:url("' })) {
+  check(/folder gambar/.test(refusal(() => unsafeImage(src))), `gambar dengan src tidak aman ditolak: ${what}`);
+}
+check(refusal(() => unsafeImage("")) === "" && refusal(() => unsafeImage("gambar/Foto kue-2.PNG")) === "", "gambar kosong dan gambar di folder gambar/ tetap boleh");
+const cssBreak = 'A"; } body{display:none} y{b:"';
+check(refusal(() => runCommand(built, create("text", "n_card1", { text: { content: "x", fontFamily: cssBreak } }))) !== "", "nama huruf berisi sisipan CSS ditolak");
+check(refusal(() => runCommand(built, { name: "variable.create", params: { name: "Huruf/Jahat", kind: "font", value: { fontFamily: cssBreak, fontSize: 16, fontWeight: 400, lineHeight: 1.5, letterSpacing: 0 } } })) !== "", "nama huruf berisi sisipan CSS di variabel ditolak");
+check(refusal(() => runCommand(built, create("text", "n_card1", { text: { content: "x", fontFamily: "Atkinson Hyperlegible Next" } }))) === "", "nama huruf biasa tetap boleh");
+const badId = "x; } body{display:none} y{--z";
+for (const [what, command] of Object.entries({
+  lapisan: create("rect", "n_card1", {}, badId),
+  variabel: { name: "variable.create", params: { id: badId, name: "Warna/Jahat", kind: "color", value: "#ffffff" } },
+  mode: { name: "mode.create", params: { id: badId, name: "Jahat" } },
+  salinan: { name: "node.duplicate", params: { id: "n_card1", ids: { n_card1: badId } } },
+})) {
+  check(/huruf, angka/.test(refusal(() => runCommand(built, command))), `id ${what} yang tidak aman ditolak perintahnya`);
+}
+const tampered = (change) => {
+  const d = structuredClone(built);
+  change(d);
+  return refusal(() => validateDocument(d));
+};
+check(/huruf, angka/.test(tampered((d) => (d.variables[badId] = { id: badId, name: "A", kind: "color", values: { m_terang: "#ffffff" } }))), "dokumen dengan id variabel tidak aman ditolak saat dibuka");
+check(/mode/.test(tampered((d) => d.modes.push({ id: badId, name: "G" }))), "dokumen dengan id mode tidak aman ditolak saat dibuka");
+check(
+  /huruf, angka/.test(
+    tampered((d) => {
+      const n = { ...d.nodes.n_card1, id: badId };
+      const parent = d.nodes[n.parent];
+      parent.children = parent.children.map((c) => (c === "n_card1" ? badId : c));
+      delete d.nodes.n_card1;
+      d.nodes[badId] = n;
+      for (const c of n.children) d.nodes[c].parent = badId;
+    }),
+  ),
+  "dokumen dengan id lapisan tidak aman ditolak saat dibuka",
+);
 
 // ---------- speed: a design of 20,000 objects ----------
 
@@ -1034,12 +1244,17 @@ await withServer(async () => {
   check(path.resolve(appDesign.design?.folder ?? "") === path.join(serverDocs, "BWA", "Aplikasi kasir kantin", "desain"), `jalur Aplikasi: desain di Documents\\BWA\\<nama>\\desain (${appDesign.design?.folder})`);
   check(fs.existsSync(path.join(appDesign.design.folder, "desain.json")) && fs.existsSync(path.join(appDesign.design.folder, "gambar")) && refusal(() => validateDocument(onDisk(appDesign.design.folder))) === "", "desain.json yang sah dan folder gambar dibuat");
   check((await api("POST", `/projects/${app.id}/design`, { kind: "app" })).design?.folder === appDesign.design.folder, "membuat desain dua kali tetap memakai folder yang sama");
+  check((await api("GET", `/projects/${app.id}`)).stage === "design", "Desain dulu: proyek pindah ke tahap Desain, jadi membukanya lagi langsung ke kanvas");
 
+  // "Desain dulu" on the Website path, also on the quick path where the website folder does not exist yet.
   const web = await api("POST", "/projects", { prompt: "Website kafe" });
-  check((await api("POST", `/projects/${web.id}/design`, { kind: "website" })).status === 409, "desain jalur Website sebelum websitenya ada: 409");
-  const site = await api("POST", `/projects/${web.id}/website`);
   const webDesign = await api("POST", `/projects/${web.id}/design`, { kind: "website" });
-  check(path.resolve(webDesign.design?.folder ?? "") === path.join(site.website.folder, "desain"), "jalur Website: desain di dalam folder website, di desain\\");
+  const site = await api("GET", `/projects/${web.id}/website`);
+  check(
+    !!site.website?.folder && path.resolve(webDesign.design?.folder ?? "") === path.join(site.website.folder, "desain"),
+    "jalur Website: folder website dibuat bila belum ada, dan desainnya di desain\\ di dalamnya",
+  );
+  check((await api("GET", `/projects/${web.id}`)).stage === "design", "desain jalur Website: proyek di tahap Desain, bukan Website");
   const preview = await new Promise((resolve) => {
     const u = new URL(site.previewUrl);
     import("node:http").then(({ default: http }) =>
@@ -1052,6 +1267,18 @@ await withServer(async () => {
   ids.solo = solo.id;
   const soloDesign = await api("POST", `/projects/${solo.id}/design`, { kind: "solo" });
   check(path.resolve(soloDesign.design?.folder ?? "") === path.join(serverDocs, "BWA", "Desain", "Desain aplikasi absensi", "desain"), "desain saja: di Documents\\BWA\\Desain\\<nama>\\desain");
+
+  // "Mulai dari desain" on the home page: one call makes the project and its design, ready for the canvas.
+  const started = await api("POST", "/designs", { name: "Toko kue Bu Sari" });
+  check(
+    started.stage === "design" && started.design?.kind === "solo" && path.resolve(started.design.folder) === path.join(serverDocs, "BWA", "Desain", "Toko kue Bu Sari", "desain"),
+    "Mulai dari desain: proyek desain saja di tahap Desain, foldernya di Documents\\BWA\\Desain\\<nama>",
+  );
+  const unnamed = await api("POST", "/designs", {});
+  check(unnamed.name === "Desain baru" && unnamed.design?.kind === "solo", "Mulai dari desain tanpa nama: \"Desain baru\"");
+  const summaries = await api("GET", "/projects");
+  const kindOf = (pid) => summaries.find((s) => s.id === pid)?.design;
+  check(kindOf(started.id) === "solo" && kindOf(app.id) === "app" && kindOf(web.id) === "website", "Riwayat tahu jenis desain tiap proyek");
 
   // Commands from the canvas, Ctrl+Z labels, and saving a moment after the last change.
   const page = appDesign.doc.pages[0];
@@ -1087,6 +1314,7 @@ await withServer(async () => {
   ids.imported = imported.id;
   const importedView = imported.id ? await api("GET", `/projects/${imported.id}/design`) : {};
   check(importedView.design?.kind === "solo" && same(importedView.doc, restored.doc), "impor .bwadesain membuat proyek desain baru dengan isi yang sama");
+  check(imported.stage === "design", "proyek hasil impor .bwadesain terbuka langsung di kanvas (tahap Desain)");
   check((await api("POST", "/designs/import", { name: "rusak.bwadesain", data: Buffer.from("halo").toString("base64") })).status === 415, "impor berkas yang bukan .bwadesain: 415");
 
   // Pictures for the canvas: uploaded into desain\gambar\ and served back to the screen.
@@ -1099,6 +1327,13 @@ await withServer(async () => {
   check((await api("POST", `/projects/${app.id}/design/images`, { name: "palsu.png", data: Buffer.from("bukan gambar").toString("base64") })).status === 415, "unggah berkas yang bukan gambar: 415");
   const sneaky = await fetch(`${base}/api/projects/${app.id}/design/gambar/..%2Fdesain.json`);
   check(sneaky.status === 404 || sneaky.status === 400, `jalur yang keluar dari folder gambar tidak disajikan (${sneaky.status})`);
+
+  // Ekspor PNG, SVG and PDF need the desktop app's hidden window: outside it the answer says so plainly.
+  for (const what of [`png?screen=n_kasir&scale=2`, "svg?screen=n_kasir", "pdf"]) {
+    const res = await api("GET", `/projects/${app.id}/design/export/${what}`);
+    check(res.status === 503 && /aplikasi BWA desktop/.test(res.error ?? ""), `ekspor ${what.split("?")[0].toUpperCase()} di luar aplikasi desktop: pesan jelas (${res.status})`);
+  }
+  check((await api("GET", `/projects/${app.id}/design/export/png?screen=n_tidakada`)).status === 404, "ekspor layar yang tidak ada: 404");
 });
 
 // After BWA restarts, the design is read back from desain.json; deleting the project cleans BWA's own copies.
@@ -1198,6 +1433,46 @@ await withServer(async () => {
       Object.keys(unmade.doc?.variables ?? { x: 1 }).length === 0 && unmade.design?.system === null && unmade.design.lastJob?.undone === true,
       "Batalkan sistem desain: variabelnya hilang dan asisten kembali ke langkah 1, bukan menawarkan Setujui",
     );
+
+    // D-7: the coding agent reads a screen, and Agent 3 links the tasks it plans to the design's screens. Last in
+    // this block: splitting tasks hands the brain session over to coding.
+    const read = async (args) => {
+      const res = await client.callTool({ name: "get_design_screen", arguments: { project_id: proj.id, ...args } });
+      return { text: res.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), isError: !!res.isError };
+    };
+    const katalogRead = await read({ screen_id: "katalog" });
+    check(!katalogRead.isError && /# Screen "Katalog"/.test(katalogRead.text) && /desktop app/i.test(katalogRead.text), "get_design_screen lewat jembatan: layar dicari lewat namanya; di luar aplikasi desktop tanpa gambar");
+    const screensRead = await read({});
+    check(!screensRead.isError && /Katalog/.test(screensRead.text) && /screen_id/.test(screensRead.text), "get_design_screen tanpa layar: daftar layar desain");
+    const wrongRead = await read({ screen_id: "Tidak ada" });
+    check(wrongRead.isError && /Katalog/.test(wrongRead.text), "layar yang tidak ada: galat yang menyebut layar yang ada");
+    check(/## Design/.test((await api("GET", `/agent/projects/${proj.id}/context`)).markdown ?? ""), "konteks proyek dari server menyebut desainnya");
+
+    // Jadikan website: BWA writes the pages from the design first, then the assistant adds behaviour; one version.
+    const toSite = runAgent(`/projects/${proj.id}/agents/website/from-design`);
+    const siteJob = await brainJob();
+    check(/Pembuat Website/.test(siteJob.text) && /written these pages from the user's BWADesain design/.test(siteJob.text) && /index\.html/.test(siteJob.text), "Jadikan website: pekerjaan Pembuat Website yang menyebut halaman dari desain");
+    check(/Keep its layout, colours, type/i.test(siteJob.text) && !/website_design_guide with topic/.test(siteJob.text), "AI diminta menjaga tampilan desain, bukan merancang ulang");
+    const siteFolder = (await api("GET", `/projects/${proj.id}/website`)).website?.folder ?? "";
+    const writtenIndex = siteFolder && fs.existsSync(path.join(siteFolder, "index.html")) ? fs.readFileSync(path.join(siteFolder, "index.html"), "utf8") : "";
+    check(/Katalog buku sekolah/.test(writtenIndex) && fs.existsSync(path.join(siteFolder, "css", "desain.css")), "halaman dari desain sudah tertulis di folder website sebelum AI mulai");
+    await answer(siteJob, "Website dari desain siap: menu HP dan tampilan responsif.");
+    const toSiteDone = await toSite;
+    const afterSite = await api("GET", `/projects/${proj.id}`);
+    check(
+      toSiteDone.last.type === "done" && afterSite.stage === "website" && afterSite.website?.versions?.at(-1)?.label === "Sebelum dibuat dari desain" && afterSite.website.lastJob?.status === "done",
+      "satu pekerjaan, satu versi untuk Batalkan; proyek pindah ke tahap Website",
+    );
+
+    await api("PATCH", `/projects/${proj.id}`, { brief: planBrief });
+    await api("PUT", `/projects/${proj.id}/topology`, planProject.topology);
+    const planning = runAgent(`/projects/${proj.id}/agents/tasks/generate`);
+    const planJob = await brainJob();
+    check(/Design screens/.test(planJob.text) && /Katalog/.test(planJob.text), "Agent 3 lewat antrean otak menerima daftar layar desain");
+    await answer(planJob, JSON.stringify({ phases: [{ id: "P1", name: "MVP" }], tasks: [{ id: "T1", title: "Bangun katalog", phaseId: "P1", type: "frontend", screens: ["Katalog"] }] }));
+    const planned = await planning;
+    const firstTask = (await api("GET", `/projects/${proj.id}`)).tasks?.[0];
+    check(planned.last.type === "done" && firstTask?.screens?.[0]?.name === "Katalog", "task hasil Agent 3 tertaut ke layar Katalog");
   } finally {
     await reader.cancel().catch(() => {});
     await client.close();

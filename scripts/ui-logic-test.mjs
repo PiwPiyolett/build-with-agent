@@ -71,6 +71,21 @@ check(line(p) === "Ide:done Website:current Selesai:todo", "jalur cepat tanpa To
 p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: false });
 check(line(p) === "Ide:done Website:done Selesai:current", "jalur cepat yang sudah punya halaman: selesai");
 
+// BWADesain: its own step on the Task and Website paths, and the only step of a design on its own. The PRD path
+// never gets one.
+p = projectProgress({ stage: "design", taskStrip: [], design: "solo" });
+check(p.percent === null && line(p) === "Desain:current", "desain saja: satu langkah, Desain");
+p = projectProgress({ stage: "design", taskStrip: [], design: "app", hasTopology: true });
+check(line(p) === "Ide:done Topologi:done Desain:current Task:todo Selesai:todo", "jalur Aplikasi: Desain sebelum Task");
+p = projectProgress({ stage: "tasks", taskStrip: strip(2, 2), design: "app", hasTopology: true });
+check(p.percent === 50 && line(p) === "Ide:done Topologi:done Desain:done Task:current Selesai:todo", "sesudah desain, task berjalan: Desain tetap tampil selesai");
+p = projectProgress({ stage: "design", taskStrip: [], design: "website", website: "empty", hasTopology: false });
+check(line(p) === "Ide:done Desain:current Website:todo Selesai:todo", "jalur cepat Website dengan desain: Desain sebelum Website");
+p = projectProgress({ stage: "website", taskStrip: [], design: "website", website: "built", hasTopology: true });
+check(line(p) === "Ide:done Topologi:done Desain:done Website:done Selesai:current", "website dari desain sudah punya halaman: selesai");
+p = projectProgress({ stage: "prd", taskStrip: [], design: "app" });
+check(line(p) === "Ide:done Topologi:done PRD:done Selesai:current", "jalur PRD tidak mendapat langkah Desain");
+
 // ---------- messages from the website preview ----------
 
 const PREVIEW = "http://p-ab12.localhost:51457/";

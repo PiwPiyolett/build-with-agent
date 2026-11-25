@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, FileText, Image as ImageIcon, Paperclip, Type, X } from "lucide-react";
+import { ArrowRight, FileText, FolderOpen, Image as ImageIcon, Paperclip, PenTool, Type, X } from "lucide-react";
 import { IMAGE_TYPES, importType, MAX_REFERENCES } from "../../shared/importFiles";
 import { ROUTER_DASHBOARD, useApp } from "../App";
 import { Led, useToast } from "../components/ui";
 import { api } from "../lib/api";
 import { BRAND, QUOTES } from "../lib/brand";
-import { cx, sizeLabel } from "../lib/format";
+import { cx, sizeLabel, toBase64 } from "../lib/format";
 import { ACCEPT_ATTRIBUTE, checkImportFile, pasteAsAttachment, projectPromptFor } from "../lib/imports";
 import { pendingFromFile, pendingFromText, uploadReference, type PendingFile } from "../lib/referenceUpload";
 import { navigate, projectHref } from "../lib/router";
@@ -47,8 +47,44 @@ export function HomePage() {
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
+  /** Mulai dari desain: a design project of its own, named after the idea box when something is written there. */
+  const startDesign = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const name = prompt.trim().split("\n")[0] ?? "";
+      const project = await api.startDesign(name);
+      navigate(projectHref(project.id, "design"));
+    } catch (err) {
+      toast((err as Error).message, "error");
+      setCreating(false);
+    }
+  };
+
+  /** Buka .bwadesain: a shared design file becomes a new design project. */
+  const openDesignFile = async (file: File) => {
+    if (creating) return;
+    setCreating(true);
+    setProgress("Membuka desain…");
+    try {
+      const project = await api.importDesign({ name: file.name, data: await toBase64(file) });
+      navigate(projectHref(project.id, "design"));
+    } catch (err) {
+      toast((err as Error).message, "error");
+      setCreating(false);
+      setProgress(null);
+    }
+  };
+
   const addFiles = (list: FileList | null) => {
-    const picked = Array.from(list ?? []);
+    const all = Array.from(list ?? []);
+    // A .bwadesain is not a reference for the idea: it opens as a design of its own.
+    const design = all.find((f) => /\.bwadesain$/i.test(f.name));
+    if (design) {
+      void openDesignFile(design);
+      return;
+    }
+    const picked = all;
     const accepted: PendingFile[] = [];
     for (const file of picked) {
       const problem = checkImportFile(file);
@@ -213,6 +249,29 @@ export function HomePage() {
             </button>
           </div>
         </section>
+
+        {/* Designing by hand needs no AI, so this stays when the assistant is not connected yet. */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1 text-[13px] text-steel">
+          <span>atau</span>
+          <button className="btn btn-ghost btn-sm gap-1.5" onClick={() => void startDesign()} disabled={creating} title="Kanvas desain kosong untuk merancang layar aplikasi atau website">
+            <PenTool size={15} /> Mulai dari desain
+          </button>
+          <span aria-hidden>·</span>
+          <label className={cx("btn btn-ghost btn-sm cursor-pointer gap-1.5", creating && "pointer-events-none opacity-50")} title="Buka berkas desain yang dibagikan">
+            <FolderOpen size={15} /> Buka .bwadesain
+            <input
+              type="file"
+              accept=".bwadesain"
+              className="sr-only"
+              disabled={creating}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void openDesignFile(file);
+              }}
+            />
+          </label>
+        </div>
 
         {notReady ? (
           <div className="glass-card mt-3.5 flex items-start gap-2.5 rounded-[18px] px-4 py-3 text-left text-[13.5px] text-ink-2">

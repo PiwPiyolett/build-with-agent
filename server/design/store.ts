@@ -4,12 +4,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createDocument, createHistory, DesignError, runCommand, validateDocument, type Command, type DesignDocument, type History } from "../../shared/design/index.ts";
+import { screenList, type ScreenInfo } from "../../shared/design/describe.ts";
 import type { DesignKind, DesignState, DesignView, Project } from "../../shared/types.ts";
 import { websiteRoot } from "../settings.ts";
 import { bus, createProject, DATA_DIR, getProject, mutateProject, pushActivity, writeFileAtomic } from "../store.ts";
 import { HttpError, nowIso } from "../util.ts";
 import { imageTypeOf } from "../website/files.ts";
 import { createSiteFolder } from "../website/folder.ts";
+import { createWebsite } from "../website/site.ts";
 import { packDesign, unpackDesign } from "./bundle.ts";
 import { restoreDesignVersion, snapshotDesign } from "./versions.ts";
 
@@ -106,11 +108,20 @@ function newFolder(project: Project, kind: DesignKind): string {
   return path.join(createSiteFolder(root, displayName(project)), "desain");
 }
 
-/** A design for the project, or the one it already has. An existing valid desain.json in that folder is kept. */
+/**
+ * A design for the project, or the one it already has. An existing valid desain.json in that folder is kept. The
+ * project moves to the Desain step, so opening it again lands on the canvas.
+ */
 export function createDesign(id: string, kind: unknown, source: string, start?: { doc: DesignDocument; images: Record<string, Uint8Array> }): DesignView {
-  const project = getProject(id);
+  let project = getProject(id);
   if (project.design) return designView(id);
   if (!KINDS.includes(kind as DesignKind)) throw new HttpError(400, "Jenis desain harus website, app, atau solo.");
+  // "Desain dulu" on the Website path keeps the design inside the website folder, so that folder comes first: the
+  // quick path from Ide has none yet.
+  if (kind === "website" && !project.website) {
+    createWebsite(id, source);
+    project = getProject(id);
+  }
   const folder = newFolder(project, kind as DesignKind);
   fs.mkdirSync(path.join(folder, "gambar"), { recursive: true });
   if (start) {
@@ -121,9 +132,31 @@ export function createDesign(id: string, kind: unknown, source: string, start?: 
   }
   mutateProject(id, source, (p) => {
     p.design = { folder, kind: kind as DesignKind, createdAt: nowIso(), versions: [] };
+    p.stage = "design";
     pushActivity(p, "pengguna", "membuat desain BWADesain");
   });
   return designView(id);
+}
+
+/**
+ * The design's screens for Agent 3 and the coding agent's project context; none when the project has no design, or
+ * when its folder cannot be read (planning goes on without it).
+ */
+export function designScreens(id: string): ScreenInfo[] {
+  if (!getProject(id).design) return [];
+  try {
+    return screenList(load(id).doc);
+  } catch {
+    return [];
+  }
+}
+
+/** Mulai dari desain (the home page): a project that is only a design, made in one step and ready for the canvas. */
+export function startDesign(body: Record<string, unknown>, source: string): Project {
+  const name = (typeof body.name === "string" ? body.name.trim().slice(0, 80) : "") || "Desain baru";
+  const project = createProject(name, source);
+  createDesign(project.id, "solo", source);
+  return getProject(project.id);
 }
 
 const asCommands = (raw: unknown): Command[] => {

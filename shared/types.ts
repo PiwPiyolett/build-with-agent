@@ -132,6 +132,8 @@ export interface Task {
   dependsOn: string[];
   acceptance: string[];
   agentHint: string;
+  /** the BWADesain screens this task builds (Agent 3 links them when the project has a design) */
+  screens?: { id: string; name: string }[];
   status: TaskStatus;
   assignee: string | null;
   claimedAt: string | null;
@@ -423,6 +425,8 @@ export interface ProjectSummary {
   website: "none" | "empty" | "built";
   /** false on the quick path (Ide straight to Website), so Riwayat leaves the Topologi step out */
   hasTopology: boolean;
+  /** the kind of BWADesain design the project has, for its Desain step on Riwayat */
+  design: DesignKind | "none";
 }
 
 // ---------- AI brain settings (9router or an MCP agent) ----------

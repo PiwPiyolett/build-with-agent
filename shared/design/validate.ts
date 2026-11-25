@@ -1,5 +1,6 @@
 // Checking a design document that comes from outside (a saved file, an imported .bwadesain, the AI): every node in
 // place, every link between nodes both ways, every value sane. Refuses with the first problems found, in plain words.
+import { SAFE_ID } from "./base.ts";
 import { DesignError } from "./commands.ts";
 import { FIRST_MODE, HAS_CHILDREN, type DesignDocument, type DesignNode, type NodeType } from "./model.ts";
 import { OPTIONAL, PROPS } from "./props.ts";
@@ -26,12 +27,16 @@ export function validateDocument(json: unknown): DesignDocument {
   const modesOk =
     Array.isArray(doc.modes) &&
     doc.modes.length > 0 &&
-    doc.modes.every((m) => m && typeof m.id === "string" && typeof m.name === "string") &&
+    doc.modes.every((m) => m && typeof m.id === "string" && SAFE_ID.test(m.id) && typeof m.name === "string") &&
     new Set(doc.modes.map((m) => m.id)).size === doc.modes.length;
-  if (!modesOk) add("daftar mode harus berisi paling sedikit satu mode, masing-masing dengan id unik dan nama");
+  if (!modesOk) add("daftar mode harus berisi paling sedikit satu mode, masing-masing dengan id unik (huruf, angka, dan garis bawah) dan nama");
   if (!doc.variables || typeof doc.variables !== "object" || Array.isArray(doc.variables)) add("variabel harus objek per id");
   else if (modesOk) {
     for (const [id, v] of Object.entries(doc.variables)) {
+      if (!SAFE_ID.test(id)) {
+        add(`variabel dengan id "${id.slice(0, 40)}" ditolak: id hanya boleh berisi huruf, angka, dan garis bawah`);
+        continue;
+      }
       if (!v || typeof v !== "object" || v.id !== id || typeof v.name !== "string") {
         add(`variabel ${id} tidak lengkap (id, nama)`);
         continue;
@@ -52,6 +57,7 @@ export function validateDocument(json: unknown): DesignDocument {
       add(`${id} bukan objek`);
       continue;
     }
+    if (!SAFE_ID.test(id)) add(`objek dengan id "${id.slice(0, 40)}" ditolak: id hanya boleh berisi huruf, angka, dan garis bawah`);
     if (node.id !== id) add(`${label(node, id)} tercatat dengan id lain (${String(node.id)})`);
     if (!TYPES.has(node.type)) add(`${label(node, id)} berjenis "${String(node.type)}" yang tidak dikenal`);
     if (!Array.isArray(node.children)) {

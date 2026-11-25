@@ -182,6 +182,12 @@ export interface DesignDocument {
   variables: Record<string, DesignVariable>;
 }
 
+/**
+ * A picture's src: a file right inside the design's own gambar/ folder, nothing else. A design can come from someone
+ * else, and its pictures are read from disk (export, the website), so no folders, drives or internet addresses.
+ */
+export const PICTURE_SRC = /^gambar\/[\w-][\w .-]*\.(png|jpe?g|webp|gif)$/i;
+
 /** The mode every design starts with. */
 export const FIRST_MODE: DesignMode = { id: "m_terang", name: "Terang" };
 

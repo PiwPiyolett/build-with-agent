@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Check, Router } from "lucide-react";
+import { ArrowRight, Check, PenTool, Router } from "lucide-react";
 import type { HandoverMode, Project } from "../../shared/types";
 import { useApp } from "../App";
 import { api } from "../lib/api";
@@ -18,10 +18,21 @@ interface Props {
   onOpenPrd: () => void;
   /** makes the website folder the first time, then opens the Website screen */
   onOpenWebsite: () => void;
+  /** Desain dulu: the optional BWADesain step before tasks (app) or the website; opens the design when there is one */
+  onDesign: (kind: "app" | "website") => void;
+}
+
+/** The optional design step on the Task and Website paths. The card's own buttons are the way to skip it. */
+function DesignFirst({ project, kind, busy, onDesign }: { project: Project; kind: "app" | "website"; busy: boolean; onDesign: Props["onDesign"] }) {
+  return (
+    <button className="btn btn-ghost gap-1.5" onClick={() => onDesign(kind)} disabled={busy} title="Opsional: rancang layarnya di BWADesain sebelum lanjut">
+      <PenTool size={14} /> {project.design ? "Buka desain" : "Desain dulu"}
+    </button>
+  );
 }
 
 /** The fork after the feature map: build it with coding agents, write a PRD to share, or make a website. */
-export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, onOpenTasks, onWritePrd, onOpenPrd, onOpenWebsite }: Props) {
+export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, onOpenTasks, onWritePrd, onOpenPrd, onOpenWebsite, onDesign }: Props) {
   const tasks = project.tasks.length;
   const done = project.tasks.filter((t) => t.status === "done").length;
   const prd = project.prd;
@@ -70,12 +81,16 @@ export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, o
                   <button className="btn btn-secondary" onClick={onBuildTasks} disabled={busy}>
                     <Router size={15} /> Bagi ulang
                   </button>
+                  <DesignFirst project={project} kind="app" busy={busy} onDesign={onDesign} />
                 </div>
               </>
             ) : (
-              <button className="btn btn-primary" onClick={onBuildTasks} disabled={busy}>
-                Bagi jadi task <ArrowRight size={16} />
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-primary" onClick={onBuildTasks} disabled={busy}>
+                  Bagi jadi task <ArrowRight size={16} />
+                </button>
+                <DesignFirst project={project} kind="app" busy={busy} onDesign={onDesign} />
+              </div>
             )}
           </div>
         </section>
@@ -156,9 +171,12 @@ export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, o
                 {website.versions.length ? ` · ${website.versions.length} versi` : ""}
               </p>
             )}
-            <button className="btn btn-primary" onClick={onOpenWebsite} disabled={busy}>
-              {website ? "Buka website" : "Buat website"} <ArrowRight size={16} />
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn btn-primary" onClick={onOpenWebsite} disabled={busy}>
+                {website ? "Buka website" : "Buat website"} <ArrowRight size={16} />
+              </button>
+              <DesignFirst project={project} kind="website" busy={busy} onDesign={onDesign} />
+            </div>
           </div>
         </section>
       </div>

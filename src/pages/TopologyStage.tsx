@@ -490,6 +490,19 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
     }
   };
 
+  /** Desain dulu: the design is made the first time (for the Website path inside the website folder), then opened. */
+  const openDesign = async (kind: "app" | "website") => {
+    await saveNow();
+    try {
+      if (!project.design) await api.createDesign(project.id, kind);
+      setProject(await api.project(project.id));
+      setChoiceOpen(false);
+      navigate(projectHref(project.id, "design"));
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
   const saveBrief = async (brief: Brief) => {
     const updated = await api.patchProject(project.id, { brief });
     setProject(updated);
@@ -649,6 +662,7 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
         onWritePrd={writePrd}
         onOpenPrd={() => void openStage("prd")}
         onOpenWebsite={() => void openWebsite()}
+        onDesign={(kind) => void openDesign(kind)}
       />
     </div>
   );

@@ -98,6 +98,29 @@ tool(
 );
 
 tool(
+  "get_design_screen",
+  {
+    title: "Read a design screen",
+    description:
+      "Read one screen of the project's BWADesain design before building it: its layers with sizes and styles, the design tokens, an exact reference " +
+      "HTML/CSS rendering, and a picture when BWA runs as the desktop app. Tasks that build a screen name its screen_id. Without screen_id it lists the screens.",
+    inputSchema: {
+      ...project,
+      screen_id: z.string().optional().describe("The screen's id (from the task or the list) or its exact name. Leave out to list the screens."),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async ({ project_id, screen_id }) => {
+    const id = await resolveProjectId(project_id);
+    const query = screen_id ? `?screen=${encodeURIComponent(screen_id)}` : "";
+    const res = await call("GET", `/projects/${id}/design/screen${query}`, undefined, agentName(), 60_000);
+    return res.image
+      ? { content: [{ type: "image", data: res.image, mimeType: res.mimeType }, { type: "text", text: res.markdown }] }
+      : res.markdown;
+  },
+);
+
+tool(
   "list_tasks",
   {
     title: "List tasks",

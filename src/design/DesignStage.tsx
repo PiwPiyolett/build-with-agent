@@ -3,9 +3,9 @@
 // The design lives in BWA's back end on this computer; every change here is a command sent there.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
   ChevronLeft,
   Circle,
-  Download,
   Frame,
   Hand,
   Image as ImageIcon,
@@ -22,10 +22,10 @@ import {
 } from "lucide-react";
 import { inCopy, isMainComponent, newNodeId, type Command, type DesignDocument } from "../../shared/design/index";
 import type { DesignView, Project } from "../../shared/types";
-import { useToast } from "../components/ui";
+import { useConfirm, useToast } from "../components/ui";
 import { api, CLIENT_ID } from "../lib/api";
 import { cx, downloadBlob, toBase64 } from "../lib/format";
-import { projectHref } from "../lib/router";
+import { navigate, projectHref } from "../lib/router";
 import { Canvas, type Tool } from "./Canvas";
 import { geometryCommand, moveRect } from "./geometry";
 import { LayersPanel, type LeftTab } from "./LayersPanel";
@@ -37,6 +37,8 @@ import { AiBar } from "./AiBar";
 import { AssistantPanel } from "./AssistantPanel";
 import { AuditPanel } from "./AuditPanel";
 import { useDesignAi } from "./useDesignAi";
+import { ExportMenu, type ExportKind } from "./ExportMenu";
+import { useApp } from "../App";
 import { NEW_LINK } from "./PrototypePanel";
 import type { RightTab } from "./PropertiesPanel";
 import { isScreen } from "../../shared/design/prototype";
@@ -75,6 +77,9 @@ const typing = (e: KeyboardEvent) => {
 
 export default function DesignStage({ project, setProject }: { project: Project; setProject: (p: Project) => void }) {
   const toast = useToast();
+  const confirm = useConfirm();
+  /** PNG, SVG and PDF are drawn by the desktop app's hidden window. */
+  const { desktop } = useApp();
   const id = project.id;
   const [data, setData] = useState<DesignView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -497,19 +502,76 @@ export default function DesignStage({ project, setProject }: { project: Project;
     }
   };
 
-  const exportFile = async () => {
+  /** Ekspor: PNG and SVG of one screen (the selected one, else the page's first), every screen as PDF, or .bwadesain. */
+  const [exporting, setExporting] = useState(false);
+  const exportScreen = (() => {
+    if (!doc || !pageId) return null;
+    const picked = selection[0] ? topLevel(selection[0]) : null;
+    const sid = picked && doc.nodes[picked]?.type === "screen" ? picked : doc.nodes[pageId]?.children.find((c) => doc.nodes[c]?.type === "screen");
+    return sid ? { id: sid, name: doc.nodes[sid].name } : null;
+  })();
+  const exportAs = async (kind: ExportKind) => {
+    const screenQuery = exportScreen ? `?screen=${encodeURIComponent(exportScreen.id)}` : "";
+    const url =
+      kind === "bwadesain"
+        ? `/api/projects/${id}/design/export.bwadesain`
+        : kind === "pdf"
+          ? `/api/projects/${id}/design/export/pdf`
+          : `/api/projects/${id}/design/export/${kind === "svg" ? "svg" : "png"}${screenQuery}${kind === "png2" ? "&scale=2" : ""}`;
+    setExporting(true);
     try {
-      const res = await fetch(`/api/projects/${id}/design/export.bwadesain`, { headers: { "x-bwa-client": CLIENT_ID } });
+      const res = await fetch(url, { headers: { "x-bwa-client": CLIENT_ID } });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
       const disposition = res.headers.get("content-disposition") ?? "";
-      const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1] ?? "desain.bwadesain");
+      const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1] ?? "desain");
       downloadBlob(name, await res.blob());
     } catch (err) {
       toast((err as Error).message, "error");
+    } finally {
+      setExporting(false);
     }
   };
 
-  const back = projectHref(id, project.topology ? "topology" : "idea");
+  /** Jadikan website: BWA writes the pages from the design, then the assistant adds behaviour (one Batalkan undoes both). */
+  const toWebsite = async () => {
+    // "Desain dulu" makes an empty website folder; only pages that are already there are worth asking about.
+    if (
+      project.website?.versions.length &&
+      !(await confirm({
+        title: "Tulis halaman website dari desain?",
+        body: "Halaman website ditulis ulang dari layar-layar desain ini, lalu asisten AI menambahkan menu HP, tampilan responsif, dan tautan. Versi website sebelumnya disimpan dulu, jadi bisa dibatalkan di layar Website.",
+        confirmLabel: "Jadikan website",
+      }))
+    ) {
+      return;
+    }
+    if (await ai.start("Website", "/agents/website/from-design")) navigate(projectHref(id, "website"));
+  };
+  /** Bagi jadi task on the App path: Agent 3 splits the work, and the tasks that build a screen point at it. */
+  const toTasks = async () => {
+    if (project.tasks.length) {
+      const done = project.tasks.filter((t) => t.status === "done").length;
+      const ok = await confirm({
+        title: "Bagi ulang semua task?",
+        body: `Backlog lama (${project.tasks.length} task${done ? `, ${done} sudah selesai` : ""}) akan diganti hasil baru dari Agent 3. Status centangnya ikut hilang.`,
+        confirmLabel: "Bagi ulang",
+        danger: done > 0,
+      });
+      if (!ok) return;
+    }
+    if (await ai.start("Task", "/agents/tasks/generate")) navigate(projectHref(id, "tasks"));
+  };
+  const kind = project.design?.kind;
+  const next =
+    kind === "website" || kind === "solo"
+      ? { label: "Jadikan website", title: "BWA menulis halaman website dari desain ini, lalu asisten AI menambahkan menu HP, tampilan responsif, dan tautan", run: toWebsite }
+      : kind === "app" && project.brief && project.topology
+        ? { label: project.tasks.length ? "Bagi ulang task" : "Bagi jadi task", title: "Agent 3 membagi pekerjaan jadi task; task yang membangun layar merujuk ke layar desain ini", run: toTasks }
+        : null;
+
+  // A design on its own has no other step to go back to: Riwayat is where it was opened from.
+  const back = project.design?.kind === "solo" ? "#/riwayat" : projectHref(id, project.topology ? "topology" : "idea");
+  const backLabel = project.design?.kind === "solo" ? "Kembali ke Riwayat" : "Kembali ke proyek";
   if (error) {
     return (
       <div className="design-shell items-center justify-center p-6 text-center">
@@ -526,11 +588,11 @@ export default function DesignStage({ project, setProject }: { project: Project;
     <div className="design-shell">
       <header className="design-top">
         <div className="flex min-w-0 items-center gap-2">
-          <a href={back} className="design-icon-btn" aria-label="Kembali ke proyek" title="Kembali ke proyek">
+          <a href={back} className="design-icon-btn" aria-label={backLabel} title={backLabel}>
             <ChevronLeft size={18} />
           </a>
           <div className="min-w-0">
-            <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-brand">BWADesain</div>
+            <div className="truncate text-[10.5px] font-semibold uppercase tracking-[0.06em] text-brand">BWADesain</div>
             <div className="truncate text-[13.5px] font-semibold text-ink">{doc.name}</div>
           </div>
         </div>
@@ -560,9 +622,12 @@ export default function DesignStage({ project, setProject }: { project: Project;
           <button type="button" className="design-zoom" onClick={fit} title="Pas ke layar (Shift+1)">
             {Math.round(viewport.zoom * 100)}%
           </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void exportFile()} title="Unduh satu berkas .bwadesain untuk dibagikan">
-            <Download size={14} /> Ekspor
-          </button>
+          <ExportMenu screen={exportScreen} desktop={desktop} busy={exporting} onExport={(kind) => void exportAs(kind)} />
+          {next && (
+            <button type="button" className="btn btn-primary btn-sm gap-1" onClick={() => void next.run()} disabled={!!ai.running} title={next.title}>
+              {next.label} <ArrowRight size={14} />
+            </button>
+          )}
         </div>
       </header>
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Check, Globe, Plus, Router, X } from "lucide-react";
+import { ArrowRight, Check, Globe, PenTool, Plus, Router, X } from "lucide-react";
 import type { Brief, IdeaDimension, IdeaDirection, IdeaOption, Project, Selections, StartPoint } from "../../shared/types";
 import type { AgentRunner } from "../components/AgentRun";
 import { AssessmentDialog } from "../components/AssessmentDialog";
@@ -11,6 +11,20 @@ import { cx, randomId } from "../lib/format";
 import { ideaStep, type IdeaStep } from "../lib/imports";
 import { navigate, projectHref } from "../lib/router";
 import { websiteBuildStep } from "./WebsiteStage";
+
+const QUICK_BODY =
+  "Agent 1 merangkum pilihanmu menjadi brief, lalu asisten AI membangun seluruh website darinya tanpa topologi fitur. Hasilnya tampil di layar Website, dan topologi tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu.";
+
+/** Desain dulu on the quick path: a design inside the website folder (made the first time), then the canvas. */
+async function openWebsiteDesign(project: Project, setProject: (p: Project) => void, onError: (message: string) => void) {
+  try {
+    if (!project.design) await api.createDesign(project.id, "website");
+    setProject(await api.project(project.id));
+    navigate(projectHref(project.id, "design"));
+  } catch (err) {
+    onError((err as Error).message);
+  }
+}
 
 interface Props {
   project: Project;
@@ -298,6 +312,18 @@ export function IdeaStage({ project, setProject, runner }: Props) {
     );
   };
 
+  /** The quick path's other way: the brief first, then the design the website will be made from. */
+  const designFirst = async () => {
+    setQuickOpen(false);
+    await flush();
+    void runner.start([{ agent: 1, label: "Merangkum pilihanmu menjadi brief proyek", path: `/projects/${project.id}/agents/idea/brief` }], {
+      onDone: ([result]) => {
+        setProject(result as Project);
+        void openWebsiteDesign(result as Project, setProject, (message) => toast(message, "error"));
+      },
+    });
+  };
+
   const picked = Object.values(sel.choices).reduce((n, ids) => n + ids.length, 0);
   const direction = idea.directions.find((d) => d.id === sel.directionId);
 
@@ -412,11 +438,12 @@ export function IdeaStage({ project, setProject, runner }: Props) {
       <WishesDialog
         open={quickOpen}
         title="Langsung bangun website?"
-        body="Agent 1 merangkum pilihanmu menjadi brief, lalu asisten AI membangun seluruh website darinya tanpa topologi fitur. Hasilnya tampil di layar Website, dan topologi tetap bisa dibuat nanti."
+        body={QUICK_BODY}
         confirmLabel="Bangun website"
         busy={runner.busy}
         onClose={() => setQuickOpen(false)}
         onConfirm={(wishes) => void buildWebsiteNow(wishes)}
+        secondary={{ label: "Desain dulu", icon: <PenTool size={15} />, onClick: () => void designFirst() }}
       />
     </div>
   );
@@ -704,11 +731,19 @@ function BriefFromDocuments({ project, setProject, runner }: Props) {
       <WishesDialog
         open={quickOpen}
         title="Langsung bangun website?"
-        body="Asisten AI membangun seluruh website dari brief ini dan dokumen acuanmu, tanpa topologi fitur. Topologi tetap bisa dibuat nanti."
+        body="Asisten AI membangun seluruh website dari brief ini dan dokumen acuanmu, tanpa topologi fitur. Topologi tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu."
         confirmLabel="Bangun website"
         busy={runner.busy}
         onClose={() => setQuickOpen(false)}
         onConfirm={buildWebsiteNow}
+        secondary={{
+          label: "Desain dulu",
+          icon: <PenTool size={15} />,
+          onClick: () => {
+            setQuickOpen(false);
+            void openWebsiteDesign(project, setProject, (message) => toast(message, "error"));
+          },
+        }}
       />
     </div>
   );

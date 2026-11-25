@@ -1062,7 +1062,8 @@
   }
   .design-top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    /* The buttons on the right always fit; in a narrow window the design's name gives way first. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
     align-items: center;
     gap: 12px;
     height: 52px;
@@ -1318,6 +1319,41 @@
   }
   .design-ai-note.is-error {
     color: #b42318;
+  }
+  /* Ekspor: the menu under its button, right-aligned so it stays inside the window. */
+  .design-export-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    width: 270px;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--color-panel);
+    box-shadow: var(--shadow-lift);
+  }
+  .design-export-item {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 9px;
+    font-size: 13px;
+  }
+  .design-export-item:hover:not(:disabled),
+  .design-export-item:focus-visible {
+    background: var(--color-wash);
+    outline: none;
+  }
+  .design-export-item:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .design-export-item.has-rule {
+    margin-top: 6px;
+    border-top: 1px solid var(--color-rule-2);
+    border-radius: 0 0 9px 9px;
+    padding-top: 10px;
   }
   .design-ai-list {
     max-height: 240px;

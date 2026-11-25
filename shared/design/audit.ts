@@ -3,6 +3,7 @@
 // text that is too small, and lines that are too long. The AI reviews the rest (designReviewJob). Sizes the browser
 // lays out (hug, fill) come from `sizeOf` when the canvas can measure them; otherwise only fixed sizes are judged.
 import type { DesignDocument, DesignNode, FontValue } from "./model.ts";
+import { shownValue } from "./variables.ts";
 
 export type AuditRule = "contrast" | "target" | "text-size" | "line-length";
 export interface AuditFinding {
@@ -49,20 +50,10 @@ export function contrastRatio(a: string, b: string): number {
 
 export function auditDesign(doc: DesignDocument, opts: AuditOptions = {}): AuditFinding[] {
   const nodes = doc.nodes;
-  const first = doc.modes[0]?.id;
   const pageLevel = (n: DesignNode) => nodes[n.parent ?? ""]?.type === "page";
 
-  /** The mode a layer shows: its own or the nearest above it. */
-  const modeOf = (n: DesignNode): string => {
-    for (let at: DesignNode | undefined = n; at; at = nodes[at.parent ?? ""]) if (at.mode) return at.mode;
-    return first;
-  };
   /** A colour as shown: a tied one is the variable's value in the layer's mode. */
-  const colourOf = (n: DesignNode, path: string, own: string) => {
-    const v = doc.variables[n.bindings?.[path] ?? ""];
-    if (!v) return own;
-    return String(v.values[modeOf(n)] ?? v.values[first] ?? own);
-  };
+  const colourOf = (n: DesignNode, path: string, own: string) => String(shownValue(doc, n, path, own));
   /** A layer's fills painted over `base`, the last fill on top; null for a picture (its colours are unknown). */
   const paint = (n: DesignNode, base: RGB): RGB | null => {
     if (n.type === "image" && n.image?.src) return null;
@@ -110,9 +101,9 @@ export function auditDesign(doc: DesignDocument, opts: AuditOptions = {}): Audit
     return { width: known("horizontal") ? n.width : NaN, height: known("vertical") ? n.height : NaN };
   };
   const fontOf = (n: DesignNode) => {
-    const v = doc.variables[n.bindings?.["text.font"] ?? ""];
-    const value = v ? ((v.values[modeOf(n)] ?? v.values[first]) as FontValue) : null;
-    return { size: value?.fontSize ?? n.text!.fontSize, weight: value?.fontWeight ?? n.text!.fontWeight };
+    const own = { fontFamily: n.text!.fontFamily, fontSize: n.text!.fontSize, fontWeight: n.text!.fontWeight, lineHeight: n.text!.lineHeight, letterSpacing: n.text!.letterSpacing };
+    const value = shownValue<FontValue>(doc, n, "text.font", own);
+    return { size: value.fontSize, weight: value.fontWeight };
   };
   const interactive = (n: DesignNode) => {
     if (n.interactions?.some((s) => s.trigger === "click")) return true;

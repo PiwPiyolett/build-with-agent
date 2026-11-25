@@ -175,6 +175,10 @@ export const api = {
   // ---------- BWADesain ----------
   design: (id: string) => request<DesignView>("GET", `/projects/${id}/design`),
   createDesign: (id: string, kind: DesignKind) => request<DesignView>("POST", `/projects/${id}/design`, { kind }),
+  /** Mulai dari desain: a new project that is only a design */
+  startDesign: (name: string) => request<Project>("POST", "/designs", { name }),
+  /** Buka .bwadesain: the file as base64, opened as a new design project */
+  importDesign: (body: { name: string; data: string }) => request<Project>("POST", "/designs/import", body),
   /** one request is one Ctrl+Z step */
   designCommands: (id: string, commands: Command[]) => request<DesignView>("POST", `/projects/${id}/design/commands`, { commands }),
   designUndo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/undo`),

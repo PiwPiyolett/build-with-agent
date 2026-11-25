@@ -2,7 +2,9 @@
 // change goes through the same commands as the canvas (agentCommands), so the user sees it appear on the canvas; each
 // answer is markdown for the AI.
 import { auditDesign } from "../../shared/design/audit.ts";
-import { describeDesign, inspectNode } from "../../shared/design/describe.ts";
+import path from "node:path";
+import { describeDesign, inspectNode, screenList } from "../../shared/design/describe.ts";
+import { designScreenMarkdown } from "../../shared/design/forCode.ts";
 import { screenHtml } from "../../shared/design/html.ts";
 import { DesignError } from "../../shared/design/index.ts";
 import { writeScreen, type TreeNode } from "../../shared/design/tree.ts";
@@ -75,6 +77,31 @@ export async function agentScreenshot(id: string, screenId: string): Promise<{ m
     image: Buffer.from(shot.png).toString("base64"),
     mimeType: "image/png",
   };
+}
+
+/**
+ * get_design_screen, for the coding agent building the app: one screen by id or exact name (any case), written for
+ * code, with its picture when BWA runs as the desktop app. Without a screen: the list to pick from.
+ */
+export async function agentDesignScreen(id: string, screen: string): Promise<{ markdown: string; image?: string; mimeType?: string }> {
+  const view = designView(id);
+  const screens = screenList(view.doc);
+  const list = screens.map((s) => `- ${s.name} (screen_id ${s.id}) · ${s.width} × ${s.height} · page "${s.page}"`).join("\n");
+  if (!screens.length) throw new HttpError(404, "The design of this project has no screens yet.");
+  const key = screen.trim();
+  if (!key) return { markdown: `The design has ${screens.length} screen${screens.length === 1 ? "" : "s"}. Call get_design_screen again with one screen_id:\n${list}` };
+  const found = screens.find((s) => s.id === key) ?? screens.find((s) => s.name.toLowerCase() === key.toLowerCase());
+  if (!found) throw new HttpError(404, `No screen "${key}" in this design. Its screens:\n${list}`);
+  let shot: Awaited<ReturnType<typeof agentScreenshot>> | null = null;
+  if (canCapture()) {
+    try {
+      shot = await agentScreenshot(id, found.id);
+    } catch {
+      // The text alone still has every detail.
+    }
+  }
+  const markdown = designScreenMarkdown(view.doc, found.id, { picture: !!shot, pictures: path.join(view.design.folder, "gambar") });
+  return shot ? { markdown, image: shot.image, mimeType: shot.mimeType } : { markdown };
 }
 
 /** design_guide: design references from the ui-ux-pro-max data, the same search the website builder uses. */

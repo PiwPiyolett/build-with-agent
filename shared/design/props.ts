@@ -1,7 +1,7 @@
 // What each property of a design node may hold, checked the same way for commands (hands, palette, AI) and for whole
 // documents read from disk or an import. Every refusal says which property and why, in Indonesian.
-import { ACTIONS, EASINGS, MOTION_PRESETS, TRANSITIONS, TRIGGERS, type DesignNode, type NodeType } from "./model.ts";
-import { bindingKind } from "./variables.ts";
+import { ACTIONS, EASINGS, MOTION_PRESETS, PICTURE_SRC, TRANSITIONS, TRIGGERS, type DesignNode, type NodeType } from "./model.ts";
+import { bindingKind, FONT_NAME } from "./variables.ts";
 
 type Check = (value: unknown, node: DesignNode) => string | null;
 
@@ -86,7 +86,7 @@ export const PROPS: Record<string, Check> = {
     ["text"],
     shape({
       content: (v) => (typeof v === "string" && v.length <= 20_000 ? null : "harus teks, paling panjang 20.000 huruf"),
-      fontFamily: (v) => (typeof v === "string" && v.length > 0 && v.length <= 100 ? null : "harus nama huruf"),
+      fontFamily: (v) => (typeof v === "string" && FONT_NAME.test(v) ? null : "harus nama huruf (huruf, angka, spasi, titik, atau tanda hubung)"),
       fontSize: range(1, 1000),
       fontWeight: (v) => (isNum(v) && v >= 100 && v <= 900 && v % 100 === 0 ? null : "harus 100, 200, … 900"),
       lineHeight: range(0.5, 10),
@@ -95,7 +95,7 @@ export const PROPS: Record<string, Check> = {
       color,
     }),
   ),
-  image: onlyFor(["image"], shape({ src: (v) => (typeof v === "string" ? null : "harus teks"), fit: oneOf(["cover", "contain", "fill"]) })),
+  image: onlyFor(["image"], shape({ src: (v) => (v === "" || (typeof v === "string" && PICTURE_SRC.test(v)) ? null : "harus kosong, atau nama gambar PNG, JPG, WebP, atau GIF di folder gambar/"), fit: oneOf(["cover", "contain", "fill"]) })),
   icon: onlyFor(["icon"], shape({ name: (v) => (typeof v === "string" && /^[a-z0-9-]+$/.test(v) ? null : "harus nama ikon Lucide, misalnya shopping-cart") })),
   componentId: onlyFor(["instance"], (v) => (typeof v === "string" ? null : "harus id komponen")),
   variant: onlyFor(["component"], (v) => {

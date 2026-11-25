@@ -1,6 +1,7 @@
 // Agent 3 · Pembagi Task
 // generatePlan(): brief + feature topology → phases and an ordered backlog for coding agents
 
+import type { ScreenInfo } from "../../shared/design/describe.ts";
 import type { Brief, Phase, Project, Task, Topology } from "../../shared/types.ts";
 import { chatJson, type JsonChatOptions } from "../llm.ts";
 import { referencesFor } from "../references/context.ts";
@@ -51,6 +52,34 @@ Task fields:
 All text, including phase names, in the same language as the brief; ids stay ASCII.
 Output ONLY compact JSON: {"phases":[{"id":"P1","name":"...","goal":"..."}],"tasks":[...]}`;
 
+/** Only when the project has a BWADesain design: tasks that build the interface say which screens they build. */
+const SCREENS_RULE = `This project has a BWADesain design (see "Design screens"). Tasks that build the user interface name the screens they build:
+- "screens": 1-3 screen ids from the "Design screens" list for a task that builds those screens; [] for every other task
+- Its description says the screen is built to match the design. The coding agent reads each screen with the MCP tool get_design_screen.`;
+
+/** What Agent 3 is asked: the brief, the feature map, the documents, and the design's screens when there is a design. */
+export function tasksPrompt(project: Project, { references, screens }: { references: string; screens: ScreenInfo[] }): { system: string; user: string } {
+  const designed = screens.length
+    ? `Design screens (BWADesain, id in brackets):\n${screens.map((s) => `- ${s.name} (${s.id}) · ${s.width} × ${s.height} · page "${s.page}"`).join("\n")}`
+    : "";
+  return {
+    system: screens.length ? TASKS_SYSTEM.replace("All text, including", `${SCREENS_RULE}\n\nAll text, including`) : TASKS_SYSTEM,
+    user: [`Project brief:\n${briefToText(project.brief as Brief)}`, `Feature topology:\n${topologyOutline(project.topology as Topology)}`, designed, references]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+}
+
+/** The screens a task names, by id or by name, kept only when the design has them; at most three, no repeats. */
+function taskScreens(raw: unknown, screens: ScreenInfo[]): { id: string; name: string }[] {
+  const picked = new Map<string, { id: string; name: string }>();
+  for (const key of strList(raw, 8, 120)) {
+    const s = screens.find((x) => x.id === key) ?? screens.find((x) => x.name.toLowerCase() === key.toLowerCase());
+    if (s && !picked.has(s.id)) picked.set(s.id, { id: s.id, name: s.name });
+  }
+  return [...picked.values()].slice(0, 3);
+}
+
 export function formatTaskId(n: number) {
   return `T${String(n).padStart(2, "0")}`;
 }
@@ -85,7 +114,7 @@ export function blankTask(fields: Partial<Task> & Pick<Task, "id" | "title" | "o
   };
 }
 
-export function normalizePlan(raw: unknown, topology: Topology | null): { phases: Phase[]; tasks: Task[] } {
+export function normalizePlan(raw: unknown, topology: Topology | null, screens: ScreenInfo[] = []): { phases: Phase[]; tasks: Task[] } {
   const r = isRecord(raw) ? raw : {};
 
   const phaseMap = new Map<string, string>();
@@ -138,6 +167,7 @@ export function normalizePlan(raw: unknown, topology: Topology | null): { phases
         dependsOn,
         acceptance: strList(t.acceptance ?? t.acceptanceCriteria ?? t.acceptance_criteria, 8, 300),
         agentHint: str(t.agentHint ?? t.agent_hint ?? t.hint, 600),
+        screens: taskScreens(t.screens ?? t.screenIds ?? t.screen_ids, screens),
       },
       "agent-3",
     );
@@ -146,16 +176,14 @@ export function normalizePlan(raw: unknown, topology: Topology | null): { phases
   return { phases, tasks };
 }
 
-export async function generatePlan(project: Project, run: RunOpts): Promise<{ phases: Phase[]; tasks: Task[] }> {
-  const brief = project.brief as Brief;
+/** `screens`: the design's screens when the project has a BWADesain design, so UI tasks can point at them. */
+export async function generatePlan(project: Project, run: RunOpts, screens: ScreenInfo[] = []): Promise<{ phases: Phase[]; tasks: Task[] }> {
   const topology = project.topology as Topology;
   const refs = await referencesFor(project, "tasks", run);
-  const user = [`Project brief:\n${briefToText(brief)}`, `Feature topology:\n${topologyOutline(topology)}`, refs.text]
-    .filter(Boolean)
-    .join("\n\n");
+  const { system, user } = tasksPrompt(project, { references: refs.text, screens });
   run.onStatus?.("Agent 3 memecah fitur menjadi task untuk agent coding…");
-  const raw = await chatJson({ agent: "tasks", system: TASKS_SYSTEM, user, temperature: 0.3, ...run, ...refs.chat });
-  const plan = normalizePlan(raw, topology);
+  const raw = await chatJson({ agent: "tasks", system, user, temperature: 0.3, ...run, ...refs.chat });
+  const plan = normalizePlan(raw, topology, screens);
   if (plan.tasks.length === 0) throw new Error("Agent 3 tidak menghasilkan task. Coba lagi.");
   return plan;
 }

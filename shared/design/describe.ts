@@ -36,6 +36,27 @@ const layerNames = (doc: DesignDocument, id: string) => {
   return [...new Set(names)].slice(0, 12).join(", ");
 };
 
+/** A screen as Agent 3, the project context and get_design_screen name it. */
+export interface ScreenInfo {
+  id: string;
+  name: string;
+  /** the page it is on */
+  page: string;
+  width: number;
+  height: number;
+}
+
+/** The design's screens, page by page, in canvas order. */
+export function screenList(doc: DesignDocument): ScreenInfo[] {
+  return doc.pages.flatMap((pageId) => {
+    const page = doc.nodes[pageId];
+    return (page?.children ?? [])
+      .map((id) => doc.nodes[id])
+      .filter((n) => n?.type === "screen")
+      .map((n) => ({ id: n.id, name: n.name, page: page.name, width: Math.round(n.width), height: Math.round(n.height) }));
+  });
+}
+
 /** The whole design in a few lines: modes, screens per page, components, variables. */
 export function describeDesign(doc: DesignDocument): string {
   const lines: string[] = [`Mode: ${doc.modes.map((m) => m.name).join(", ")}`];

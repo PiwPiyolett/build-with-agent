@@ -69,3 +69,14 @@ export function subtreeOf(nodes: Record<string, DesignNode>, id: string): Design
   walk(id);
   return out;
 }
+
+/**
+ * Ids end up in CSS custom properties, HTML and SVG, and a design can come from someone else, so an id is only letters,
+ * digits and underscores.
+ */
+export const SAFE_ID = /^[A-Za-z0-9_]{1,80}$/;
+/** The id, or a refusal when it is not a safe one. */
+export function safeId(id: string): string {
+  if (!SAFE_ID.test(id)) throw new DesignError(`Id "${id.slice(0, 40)}" hanya boleh berisi huruf, angka, dan garis bawah.`);
+  return id;
+}

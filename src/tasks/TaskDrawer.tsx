@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, PenTool, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { projectHref } from "../lib/router";
 import type { Project, Task, TaskLogKind, TaskPriority, TaskStatus } from "../../shared/types";
 import { Segmented, StatusLed } from "../components/ui";
 import { clock, cx, STATUS_META, TASK_TYPES, timeAgo } from "../lib/format";
@@ -308,6 +309,26 @@ export function TaskDrawer({ project, task, onClose: finishClosing, onPatch, onD
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {/* Agent 3 links the screens a task builds; the coding agent reads them with get_design_screen. */}
+          {!!task.screens?.length && project.design && (
+            <div>
+              <span className="label">Layar desain</span>
+              <div className="flex flex-wrap gap-1.5">
+                {task.screens.map((s) => (
+                  <a
+                    key={s.id}
+                    href={projectHref(project.id, "design")}
+                    className="inline-flex items-center gap-1 rounded-md border border-rule px-2 py-0.5 text-[12.5px] text-ink hover:border-brand"
+                    title="Buka di BWADesain"
+                  >
+                    <PenTool size={12} className="text-brand" /> {s.name}
+                  </a>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[12px] text-steel">Agent coding membaca layar ini lewat get_design_screen supaya hasilnya sesuai desain.</p>
             </div>
           )}
 

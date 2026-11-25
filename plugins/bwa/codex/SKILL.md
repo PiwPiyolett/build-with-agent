@@ -32,3 +32,4 @@ Done when a **BWA handover** arrives (follow it: it makes you this project's cod
 2. Call `get_project_context` once. If this folder clearly belongs to a different project, ask which folder to use before writing code.
 3. Summarise for the user: progress, any task still in progress under your name (`get_next_task` resumes it first), and the next ready task. Ask whether to start.
 4. Once they agree, follow the context's working agreement with that `project_id` and keep going until no task is left or the user steers you elsewhere.
+5. A task that lists design screens: read each one with `get_design_screen` before building it, and make it match.

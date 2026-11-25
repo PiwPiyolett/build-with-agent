@@ -3,7 +3,7 @@ name: start
 description: Sambungkan sesi ini ke BWA. Tanpa argumen = jadi otak AI BWA sampai serah-terima; "task [project_id]" = lanjut mengerjakan task proyek yang sudah ada.
 disable-model-invocation: true
 argument-hint: "[task [project_id]]"
-allowed-tools: mcp__bwa__wait_for_brain_job, mcp__bwa__submit_brain_result, mcp__bwa__fail_brain_job, mcp__bwa__list_projects, mcp__bwa__get_project_context, mcp__bwa__get_prd, mcp__bwa__list_tasks, mcp__bwa__get_next_task, mcp__bwa__get_task, mcp__bwa__claim_task, mcp__bwa__add_task_note, mcp__bwa__complete_task, mcp__bwa__block_task, mcp__bwa__release_task, mcp__bwa__create_task, mcp__bwa__website_list_files, mcp__bwa__website_read_file, mcp__bwa__website_write_file, mcp__bwa__website_delete_file, mcp__bwa__website_search_photos, mcp__bwa__website_use_photo, mcp__bwa__website_design_guide, mcp__bwa__website_use_font, mcp__bwa__design_inspect, mcp__bwa__design_write_screen, mcp__bwa__design_run_command, mcp__bwa__design_screenshot, mcp__bwa__design_guide, mcp__bwa__design_audit, mcp__bwa__get_reference_doc, mcp__bwa__get_reference_image
+allowed-tools: mcp__bwa__wait_for_brain_job, mcp__bwa__submit_brain_result, mcp__bwa__fail_brain_job, mcp__bwa__list_projects, mcp__bwa__get_project_context, mcp__bwa__get_prd, mcp__bwa__get_design_screen, mcp__bwa__list_tasks, mcp__bwa__get_next_task, mcp__bwa__get_task, mcp__bwa__claim_task, mcp__bwa__add_task_note, mcp__bwa__complete_task, mcp__bwa__block_task, mcp__bwa__release_task, mcp__bwa__create_task, mcp__bwa__website_list_files, mcp__bwa__website_read_file, mcp__bwa__website_write_file, mcp__bwa__website_delete_file, mcp__bwa__website_search_photos, mcp__bwa__website_use_photo, mcp__bwa__website_design_guide, mcp__bwa__website_use_font, mcp__bwa__design_inspect, mcp__bwa__design_write_screen, mcp__bwa__design_run_command, mcp__bwa__design_screenshot, mcp__bwa__design_guide, mcp__bwa__design_audit, mcp__bwa__get_reference_doc, mcp__bwa__get_reference_image
 ---
 
 # BWA: connect this session
@@ -41,3 +41,4 @@ Done when a **BWA handover** arrives (follow it: it makes you this project's cod
 2. Call `get_project_context` once. If the working directory clearly belongs to a different project, ask which folder to use before writing code.
 3. Summarise for the user: progress, any task still in progress under your name (`get_next_task` resumes it first), and the next ready task. Ask whether to start.
 4. Once they agree, follow the context's working agreement with that `project_id` and keep going until no task is left or the user steers you elsewhere.
+5. A task that lists design screens: read each one with `get_design_screen` before building it, and make it match.

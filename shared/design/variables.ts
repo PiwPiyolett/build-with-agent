@@ -1,12 +1,30 @@
 // Design variables, like Figma's: named colours, numbers (spacing, corners) and fonts, each with one value per mode
 // (Terang, Gelap). Layers tie properties to them in `bindings`, and each screen picks the mode it shows. The canvas turns
 // them into CSS custom properties (css.ts). Pure TypeScript, tested through runCommand and nodeStyle.
-import { DesignError, type Command, type CommandSpec } from "./base.ts";
-import type { DesignDocument, DesignMode, DesignNode, DesignVariable, VariableKind } from "./model.ts";
+import { DesignError, safeId, type Command, type CommandSpec } from "./base.ts";
+import type { DesignDocument, DesignMode, DesignNode, DesignVariable, VariableKind, VariableValue } from "./model.ts";
 
 export const KINDS: VariableKind[] = ["color", "number", "font"];
+
+/** The mode a layer shows: its own, or the nearest one above it, else the design's first. */
+export function shownMode(doc: Pick<DesignDocument, "nodes" | "modes">, node: DesignNode): string {
+  for (let at: DesignNode | undefined = node; at; at = doc.nodes[at.parent ?? ""]) if (at.mode) return at.mode;
+  return doc.modes[0]?.id ?? "";
+}
+
+/**
+ * A property as it shows: a tied one is its variable's value in the layer's mode (the first mode's when that mode
+ * has none), otherwise the layer's own value. For what reads values outside CSS: Audit desain, and SVG export.
+ */
+export function shownValue<T extends VariableValue>(doc: Pick<DesignDocument, "nodes" | "modes" | "variables">, node: DesignNode, path: string, own: T): T {
+  const v = doc.variables[node.bindings?.[path] ?? ""];
+  if (!v) return own;
+  return (v.values[shownMode(doc, node)] ?? v.values[doc.modes[0]?.id ?? ""] ?? own) as T;
+}
 const HEX = /^#([0-9a-f]{6}|[0-9a-f]{8})$/i;
 const FONT_FIELDS = ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing"] as const;
+/** A font's name goes into CSS and SVG between quotes, so it holds no quotes or other marks that could end them. */
+export const FONT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._+-]{0,99}$/u;
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** What is wrong with `value` for a variable of this kind, in plain words; null when it is right. */
@@ -16,7 +34,7 @@ export function valueProblem(kind: string, value: unknown): string | null {
   if (kind === "font") {
     if (!value || typeof value !== "object" || Array.isArray(value)) return "gaya huruf harus objek berisi fontFamily, fontSize, fontWeight, lineHeight, letterSpacing";
     const f = value as Record<string, unknown>;
-    if (typeof f.fontFamily !== "string" || !f.fontFamily || f.fontFamily.length > 100) return "fontFamily harus nama huruf";
+    if (typeof f.fontFamily !== "string" || !FONT_NAME.test(f.fontFamily)) return "fontFamily harus nama huruf (huruf, angka, spasi, titik, atau tanda hubung)";
     if (!isNum(f.fontSize) || f.fontSize < 1 || f.fontSize > 1000) return "fontSize harus angka 1 sampai 1000";
     if (!isNum(f.fontWeight) || f.fontWeight < 100 || f.fontWeight > 900 || f.fontWeight % 100) return "fontWeight harus 100, 200, … 900";
     if (!isNum(f.lineHeight) || f.lineHeight < 0.5 || f.lineHeight > 10) return "lineHeight harus angka 0.5 sampai 10";
@@ -140,7 +158,7 @@ export const VARIABLE_COMMANDS: Record<string, CommandSpec> = {
       const given = params.values && typeof params.values === "object" ? (params.values as Record<string, unknown>) : Object.fromEntries(doc.modes.map((m) => [m.id, params.value]));
       const values = checkedValues(doc, name, kind, given);
       if (values[doc.modes[0].id] === undefined) throw new DesignError(`Variabel "${name}" butuh nilai untuk mode ${doc.modes[0].name}.`);
-      const id = typeof params.id === "string" && params.id ? params.id : newId("v_", (x) => x in doc.variables);
+      const id = typeof params.id === "string" && params.id ? safeId(params.id) : newId("v_", (x) => x in doc.variables);
       if (doc.variables[id]) throw new DesignError(`Id variabel "${id}" sudah dipakai.`);
       const variables = { ...doc.variables, [id]: { id, name, kind, values } };
       return { doc: withVariables(doc, doc.modes, variables), inverse: variablesBack(doc), command: { name: "variable.create", params: { ...params, id } } };
@@ -166,7 +184,7 @@ export const VARIABLE_COMMANDS: Record<string, CommandSpec> = {
     run(doc, params) {
       const name = uniqueName(doc.modes, params.name, "mode");
       const from = params.from === undefined ? doc.modes[0] : modeOf(doc, params.from);
-      const id = typeof params.id === "string" && params.id ? params.id : newId("m_", (x) => doc.modes.some((m) => m.id === x));
+      const id = typeof params.id === "string" && params.id ? safeId(params.id) : newId("m_", (x) => doc.modes.some((m) => m.id === x));
       if (doc.modes.some((m) => m.id === id)) throw new DesignError(`Id mode "${id}" sudah dipakai.`);
       const variables = Object.fromEntries(
         Object.values(doc.variables).map((v) => [v.id, v.values[from.id] === undefined ? v : { ...v, values: { ...v.values, [id]: v.values[from.id] } }]),

@@ -45,6 +45,8 @@ import * as designAgent from "./design/agent.ts";
 import { setCapture, type CaptureFn } from "./design/capture.ts";
 import * as designAi from "./design/ai.ts";
 import * as design from "./design/store.ts";
+import * as toWebsite from "./design/toWebsite.ts";
+import * as designExport from "./design/export.ts";
 
 const PORT = Number(process.env.PORT || 3900);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -518,7 +520,8 @@ app.post("/api/projects/:id/agents/tasks/generate", async (c) => {
   const project = getProject(id);
   if (!project.brief || !project.topology) throw new HttpError(400, "Butuh brief dan topologi fitur sebelum membagi task.");
   return agentStream(c, "tasks", async (run) => {
-    const plan = await tasksAgent.generatePlan(getProject(id), run);
+    // With a BWADesain design, the tasks that build the interface point at its screens.
+    const plan = await tasksAgent.generatePlan(getProject(id), run, design.designScreens(id));
     const { provider, handover } = getSettings();
     const saved = mutateProject(id, source, (p) => {
       p.phases = plan.phases;
@@ -574,6 +577,14 @@ app.post("/api/projects/:id/agents/website/build", async (c) => {
   return agentStream(c, "website", (run) =>
     website.runBuild(id, { wishes: str(body.wishes, 2000), rebuild: body.rebuild === true }, run, source),
   );
+});
+
+/** Jadikan website from BWADesain: BWA writes the pages from the design, then the assistant adds behaviour. */
+app.post("/api/projects/:id/agents/website/from-design", (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "website", (run) => toWebsite.runDesignToWebsite(id, run, source));
 });
 
 /** Kirim sekarang ({ request, element }) or Kirim semua ({ queue: true }). */
@@ -665,16 +676,32 @@ app.post("/api/projects/:id/design/versions", async (c) =>
 app.post("/api/projects/:id/design/versions/:n/restore", (c) =>
   c.json(design.restoreDesign(c.req.param("id"), Number(c.req.param("n")), sourceOf(c))),
 );
-app.get("/api/projects/:id/design/export.bwadesain", (c) => {
-  const { name, bytes } = design.exportDesign(c.req.param("id"));
-  // ASCII for old clients, and the real name (any language) for the rest, as the website zip does.
-  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  return new Response(bytes as unknown as BodyInit, {
+/** A file to save: ASCII for old clients, and the real name (any language) for the rest, as the website zip does. */
+const download = (name: string, body: Uint8Array | string, type: string) =>
+  new Response(body as unknown as BodyInit, {
     headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "Content-Type": type,
+      "Content-Disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
     },
   });
+
+app.get("/api/projects/:id/design/export.bwadesain", (c) => {
+  const { name, bytes } = design.exportDesign(c.req.param("id"));
+  return download(name, bytes, "application/zip");
+});
+
+/** Ekspor PNG (scale 1 or 2), SVG and PDF: drawn by the desktop app; elsewhere a 503 that says so. */
+app.get("/api/projects/:id/design/export/png", async (c) => {
+  const { name, bytes } = await designExport.exportPng(c.req.param("id"), str(c.req.query("screen"), 40), Number(c.req.query("scale")) || 1);
+  return download(name, bytes, "image/png");
+});
+app.get("/api/projects/:id/design/export/svg", async (c) => {
+  const { name, text } = await designExport.exportSvg(c.req.param("id"), str(c.req.query("screen"), 40));
+  return download(name, text, "image/svg+xml; charset=utf-8");
+});
+app.get("/api/projects/:id/design/export/pdf", async (c) => {
+  const { name, bytes } = await designExport.exportPdf(c.req.param("id"));
+  return download(name, bytes, "application/pdf");
 });
 /** { name, data }: a picture for the canvas, as base64; answers the src an image node uses (gambar/<name>). */
 app.post("/api/projects/:id/design/images", async (c) => c.json(design.addDesignImage(c.req.param("id"), await readBody(c))));
@@ -684,6 +711,7 @@ app.get("/api/projects/:id/design/gambar/:name", (c) => {
 });
 
 /** { name, data }: a .bwadesain as base64 becomes a new design-only project. */
+app.post("/api/designs", async (c) => c.json(design.startDesign(await readBody(c), sourceOf(c))));
 app.post("/api/designs/import", async (c) => c.json(design.importDesign(await readBody(c), sourceOf(c))));
 
 app.get("/api/projects/:id/references", (c) => c.json(references.listReferences(c.req.param("id"))));
@@ -892,7 +920,9 @@ app.get("/api/agent/projects", (c) => {
   return c.json({ projects, markdown });
 });
 
-app.get("/api/agent/projects/:id/context", (c) => c.json({ markdown: contextMarkdown(getProject(c.req.param("id"))) }));
+app.get("/api/agent/projects/:id/context", (c) =>
+  c.json({ markdown: contextMarkdown(getProject(c.req.param("id")), design.designScreens(c.req.param("id"))) }),
+);
 
 app.get("/api/agent/projects/:id/prd", (c) => {
   const project = getProject(c.req.param("id"));
@@ -1073,6 +1103,11 @@ app.post("/api/agent/projects/:id/design/write-screen", async (c) =>
 /** design_screenshot: a screen photographed in a hidden window (desktop app only). */
 app.get("/api/agent/projects/:id/design/screenshot", async (c) =>
   c.json(await designAgent.agentScreenshot(c.req.param("id"), str(c.req.query("screen"), 40))),
+);
+
+/** get_design_screen: a screen for the coding agent that builds it (by id or name), or the list of screens. */
+app.get("/api/agent/projects/:id/design/screen", async (c) =>
+  c.json(await designAgent.agentDesignScreen(c.req.param("id"), str(c.req.query("screen"), 120))),
 );
 
 /** design_guide: design references from the ui-ux-pro-max data. */

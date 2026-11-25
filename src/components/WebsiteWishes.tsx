@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Sparkles } from "lucide-react";
 import { Modal } from "./ui";
 
@@ -35,6 +35,7 @@ export function WishesDialog({
   busy,
   onClose,
   onConfirm,
+  secondary,
 }: {
   open: boolean;
   title: string;
@@ -43,6 +44,8 @@ export function WishesDialog({
   busy?: boolean;
   onClose: () => void;
   onConfirm: (wishes: string) => void;
+  /** another way forward, on the left of the footer (the quick path's "Desain dulu") */
+  secondary?: { label: string; icon?: ReactNode; onClick: () => void };
 }) {
   const [wishes, setWishes] = useState("");
   useEffect(() => {
@@ -56,6 +59,12 @@ export function WishesDialog({
       title={title}
       footer={
         <div className="flex justify-end gap-2">
+          {secondary && (
+            <button className="btn btn-secondary mr-auto gap-1.5" onClick={secondary.onClick} disabled={busy}>
+              {secondary.icon}
+              {secondary.label}
+            </button>
+          )}
           <button className="btn btn-ghost" onClick={onClose}>
             Batal
           </button>

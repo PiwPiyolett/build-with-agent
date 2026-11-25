@@ -1,7 +1,7 @@
 // The one list of commands (the heart of FigCraft's way of working): every change to a design is a command, run the
 // same way by the user's hands, the Ctrl+K palette and the AI. Each command checks its parameters, makes a new
 // document without touching the old one, and returns the command that undoes it.
-import { DesignError, draft, type Command, type CommandResult, type CommandSpec } from "./base.ts";
+import { DesignError, draft, safeId, type Command, type CommandResult, type CommandSpec } from "./base.ts";
 import { carryCopyIndex, checkCopyOf, checkHolder, checkRemovable, COPY_COMMANDS, inCopy, overrideKeys, syncCopies } from "./instances.ts";
 import { CONTAINERS, defaultNode, newNodeId, type DesignDocument, type DesignNode, type NodeType } from "./model.ts";
 import { applyProps } from "./props.ts";
@@ -43,7 +43,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
     run(doc, params) {
       const type = params.type as NodeType;
       if (!TYPES.includes(type)) throw new DesignError(`Jenis objek "${String(params.type)}" tidak dikenal. Pilihan: ${TYPES.join(", ")}.`);
-      const id = typeof params.id === "string" && params.id ? params.id : newNodeId(doc.nodes);
+      const id = typeof params.id === "string" && params.id ? safeId(params.id) : newNodeId(doc.nodes);
       if (doc.nodes[id]) throw new DesignError(`Id "${id}" sudah dipakai.`);
       const d = draft(doc);
       /** The new node: BWA's defaults for its type, then the given properties, checked like node.update. */
@@ -120,7 +120,7 @@ COMMANDS["node.restore"] = {
     const nodes = Array.isArray(params.nodes) ? (params.nodes as DesignNode[]) : [];
     const top = nodes[0];
     if (!top || typeof top.id !== "string") throw new DesignError("Tidak ada objek untuk dikembalikan.");
-    for (const node of nodes) if (doc.nodes[node.id]) throw new DesignError(`Id "${node.id}" sudah dipakai.`);
+    for (const node of nodes) if (doc.nodes[safeId(String(node.id))]) throw new DesignError(`Id "${node.id}" sudah dipakai.`);
     const d = draft(doc);
     for (const node of nodes) d.set(node);
     if (top.parent === null) {
@@ -193,7 +193,7 @@ COMMANDS["node.duplicate"] = {
     const order: string[] = [];
     const collect = (id: string) => {
       order.push(id);
-      const fresh = typeof given[id] === "string" && !taken[given[id]] ? given[id] : newNodeId(taken);
+      const fresh = typeof given[id] === "string" && !taken[given[id]] ? safeId(given[id]) : newNodeId(taken);
       ids[id] = fresh;
       taken[fresh] = true;
       for (const child of doc.nodes[id].children) collect(child);
@@ -373,7 +373,7 @@ COMMANDS["variant.combine"] = {
       if (doc.nodes[p.parent ?? ""]?.type === "componentSet") throw new DesignError(`"${p.name}" sudah ada di kumpulan varian.`);
     }
     const parent = nodeOf(doc, parentId, "Induk");
-    const id = typeof params.id === "string" && params.id ? params.id : newNodeId(doc.nodes);
+    const id = typeof params.id === "string" && params.id ? safeId(params.id) : newNodeId(doc.nodes);
     const PAD = 16;
     const left = Math.min(...parts.map((p) => p.x)) - PAD;
     const top = Math.min(...parts.map((p) => p.y)) - PAD;

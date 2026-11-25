@@ -156,5 +156,6 @@ export function summarize(project: Project): ProjectSummary {
     taskStrip: ordered.map((t) => t.status),
     website: !project.website ? "none" : fs.existsSync(path.join(project.website.folder, "index.html")) ? "built" : "empty",
     hasTopology: !!project.topology,
+    design: project.design?.kind ?? "none",
   };
 }

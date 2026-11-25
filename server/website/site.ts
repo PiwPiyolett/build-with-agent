@@ -201,7 +201,8 @@ async function runJob(
   id: string,
   kind: WebsiteJobKind,
   label: string,
-  job: WebsiteJob,
+  /** the job, or (Jadikan website) what writes BWA's own files into the folder first and then gives the job */
+  job: WebsiteJob | ((folder: string) => WebsiteJob),
   run: JobRun,
   source: string,
   onDone?: (p: Project) => void,
@@ -220,15 +221,17 @@ async function runJob(
     p.website.versions = listVersions(dataDirOf(id));
   };
   try {
+    // Inside the version: BWA's own files and the AI's changes are undone together.
+    const task = typeof job === "function" ? job(folder) : job;
     const answer = await chat({
       agent: "tasks",
-      system: job.system,
-      user: job.user,
+      system: task.system,
+      user: task.user,
       timeoutSec: WEBSITE_JOB_SEC,
       signal: run.signal,
       onStatus: run.onStatus,
       website: { projectId: id },
-      ...(job.references ? { references: { projectId: id } } : {}),
+      ...(task.references ? { references: { projectId: id } } : {}),
     });
     const summary = answer.text.trim().slice(0, 600);
     const by = answer.model.replace(/^mcp:/, "");
@@ -256,6 +259,17 @@ export async function runBuild(id: string, opts: { wishes: string; rebuild: bool
   const refs = await referencesFor(project, "tasks", run, { images: true });
   const job = buildJob(getProject(id), { wishes: opts.wishes, files, rebuild: opts.rebuild, references: refs.text });
   return runJob(id, "build", opts.rebuild ? "Sebelum dibangun ulang" : "Sebelum dibangun", job, run, source);
+}
+
+/**
+ * Jadikan website from a BWADesain design: makes the folder when the project has none, then one job in one version.
+ * `prepare` writes the pages BWA made from the design into the folder and returns the AI's job (behaviour only).
+ */
+export async function runWebsiteFromDesign(id: string, prepare: (folder: string) => WebsiteJob, run: JobRun, source: string): Promise<Project> {
+  requireBrain();
+  requireIdle(id);
+  createWebsite(id, source);
+  return runJob(id, "build", "Sebelum dibuat dari desain", prepare, run, source);
 }
 
 // ---------- the revision list ----------
