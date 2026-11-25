@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
+Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke desain layar, task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
 
 **[Unduh versi terbaru](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** untuk Windows, macOS, atau Linux. BWA gratis dan berjalan di komputermu sendiri.
 
@@ -18,6 +18,8 @@ BWA menjalankan tiga agent AI. Otaknya adalah agent coding yang sudah kamu pakai
    - **Kerjakan dengan agent coding**: Agent 3 membagi fitur menjadi task berurutan. Claude Code, Codex, Cursor, dan agent lain mengambilnya lewat MCP, mengerjakannya di repository-mu, lalu mencentangnya di BWA secara langsung.
    - **Jadikan PRD (.md)**: Product Requirements Document lengkap untuk tim, klien, dosen, atau investor.
    - **Jadikan website**: asistenmu membangun website tampilan (HTML, CSS, JavaScript) di foldernya sendiri. Kamu melihatnya langsung di BWA, merevisinya dengan mengklik bagian yang mau diubah, lalu mengekspornya sebagai zip siap unggah. Jalur ini juga bisa dimulai langsung dari tahap Ide, tanpa topologi.
+
+Sebelum task atau website, kamu bisa merancang layarnya dulu di **BWADesain**, kanvas desain di dalam BWA (lihat [Mendesain dengan BWADesain](#mendesain-dengan-bwadesain)).
 
 Sudah punya PRD atau brief? Seret ke kotak ide: Agent 1 menilai kelengkapannya, mengusulkan titik mulai, dan semua agen memakainya sebagai acuan (lihat [Impor PRD atau brief](#impor-prd-atau-brief)).
 
@@ -89,7 +91,7 @@ Untuk melanjutkan proyek di sesi baru, ketik `/bwa task` (atau `/bwa task p_xxxx
 - Timeout di Pengaturan membatasi lama agent menjawab satu job setelah mengambilnya. Waktu menunggu di antrean tidak dihitung.
 - Satu sesi mengerjakan satu job dalam satu waktu. PRD terdiri dari dua job, jadi lebih cepat kalau ada dua sesi yang standby.
 - Kualitas dan kecepatan ditentukan model agent itu sendiri. Untuk ganti model di tengah jalan (misalnya Sonnet untuk ide, Opus untuk topologi dan task): tekan Esc, jalankan `/model`, lalu ketik `/bwa` atau "lanjut". Job yang masuk selama jeda menunggu di antrean sekitar dua menit.
-- Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima. Satu-satunya pengecualian adalah pekerjaan website, yang hanya menulis ke folder website proyek itu lewat alat `website_*` milik BWA. Pekerjaan yang membawa dokumen acuanmu juga boleh membacanya (hanya membaca) lewat `get_reference_doc` dan `get_reference_image`.
+- Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima. Pengecualiannya adalah pekerjaan website, yang hanya menulis ke folder website proyek itu lewat alat `website_*` milik BWA, dan pekerjaan desain, yang hanya mengubah desain BWADesain proyek itu lewat alat `design_*`. Pekerjaan yang membawa dokumen acuanmu juga boleh membacanya (hanya membaca) lewat `get_reference_doc` dan `get_reference_image`.
 
 </details>
 
@@ -118,6 +120,23 @@ Pilih **Jadikan website** setelah topologi, atau **Langsung bangun website** di 
 
 Di aplikasi Claude, izinkan alat BWA secara permanen saat diminta. Kalau tidak, membangun website akan meminta izin sekali untuk setiap berkas. Perintah `/bwa` di Claude Code sudah mengizinkannya.
 
+## Mendesain dengan BWADesain
+
+![BWADesain: daftar halaman dan lapisan di kiri, kanvas berisi layar di tengah, properti di kanan, dan kolom permintaan untuk AI di bawah](docs/desain.jpg)
+
+BWADesain adalah kanvas untuk merancang layar aplikasi atau website di dalam BWA. Mulai lewat **Mulai dari desain** di Halaman Utama, atau pilih **Desain dulu** sebelum membagi task atau membuat website. Semua jalur tetap bisa berjalan tanpa desain.
+
+- **Kanvas**: layar, bingkai, kotak, elips, teks, gambar, dan ikon Lucide, dengan auto layout, beberapa halaman, Ctrl+Z, dan palet perintah (Ctrl+K). Desain 20.000 objek tetap bisa diubah dengan lancar di laptop yang terhubung ke listrik.
+- **Komponen dan variabel**: komponen dengan varian, salinan yang ikut berubah, serta variabel warna, angka, dan huruf dengan mode (misalnya Terang dan Gelap) per layar.
+- **Prototipe dan gerak**: hubungkan layar dengan panah, atur transisi dan gerak tiap lapisan, lalu tekan **Putar**. Semua gerak berhenti kalau komputermu diatur untuk mengurangi animasi.
+- **AI**: tulis permintaan di bawah kanvas (lapisan yang dipilih ikut menjadi konteks), kirim sekarang atau kumpulkan di daftar. **Buat desain dengan AI** membuat sistem desain dulu, lalu layar yang kamu centang. Satu tombol **Batalkan** membatalkan satu pekerjaan AI. Pekerjaan ini memakai asisten yang sama dengan bagian BWA lainnya.
+- **Audit desain**: memeriksa kontras teks, ukuran target sentuh, ukuran huruf, dan panjang baris, lalu bisa meminta tinjauan AI.
+- **Ke task**: **Bagi jadi task** membuat Agent 3 menautkan task ke layarnya. Agent coding membaca layar itu lewat alat MCP `get_design_screen` (lapisan, variabel, HTML/CSS acuan, dan gambar kalau BWA berjalan sebagai aplikasi desktop).
+- **Ke website**: **Jadikan website** menulis satu halaman per layar (satu berkas CSS, tautan dari prototipe, dan gerak) dengan hasil yang sama setiap kali, lalu asisten hanya menambahkan perilaku seperti menu HP dan tampilan responsif. Satu **Batalkan** di layar Website mengembalikan keduanya. Gambar untuk website paling besar 5 MB.
+- **Ekspor**: PNG (1× atau 2×), SVG berisi bentuk dan teks asli, dan PDF semua layar hanya tersedia di aplikasi desktop. Berkas `.bwadesain` untuk berbagi tersedia di mana saja, dan dibuka lewat **Buka .bwadesain**.
+
+Desain disimpan di `Documents\BWA\<nama proyek>\desain` (desain saja di `Documents\BWA\Desain\<nama>\desain`). BWADesain terinspirasi cara kerja [FigCraft](https://github.com/storytold/figcraft): satu daftar perintah untuk tangan, palet, dan AI. Tidak ada kode FigCraft di dalamnya. BWA tidak membuka berkas Figma, dan belum mendukung edit vektor, Smart Animate, atau kolaborasi.
+
 ## Impor PRD atau brief
 
 Sudah punya dokumen? Seret ke kotak ide di Halaman Utama, lampirkan lewat ikon klip, atau tempel isinya (tempelan lebih dari 1.000 huruf otomatis menjadi lampiran, jadi tidak ada yang terpotong). Lalu klik **Impor dan nilai**.
@@ -137,7 +156,7 @@ Sudah punya dokumen? Seret ke kotak ide di Halaman Utama, lampirkan lewat ikon k
 
 Agent yang hanya mengerjakan task (tanpa mode otak) bisa disambungkan dari halaman Task lewat **Hubungkan agent**, yang memberi perintah siap salin untuk Claude Code, Codex, Cursor, Gemini CLI, Windsurf, Cline, dan Claude Desktop (semuanya memakai format `mcpServers` yang sama).
 
-Tool MCP: `list_projects`, `get_project_context`, `get_prd`, `list_tasks`, `get_next_task`, `get_task`, `claim_task`, `add_task_note`, `complete_task`, `block_task`, `release_task`, `create_task`, prompt `kerjakan_task`, serta untuk mode otak `wait_for_brain_job`, `submit_brain_result`, `fail_brain_job`, dan prompt `jadi_otak`.
+Tool MCP: `list_projects`, `get_project_context`, `get_prd`, `get_design_screen`, `list_tasks`, `get_next_task`, `get_task`, `claim_task`, `add_task_note`, `complete_task`, `block_task`, `release_task`, `create_task`, prompt `kerjakan_task`, serta untuk mode otak `wait_for_brain_job`, `submit_brain_result`, `fail_brain_job`, dan prompt `jadi_otak`. Pekerjaan website memakai alat `website_*`, dan pekerjaan desain memakai `design_inspect`, `design_write_screen`, `design_run_command`, `design_screenshot`, `design_guide`, dan `design_audit`.
 
 Agent tanpa MCP bisa memakai CLI (`node bridge/cli.mjs help`) atau REST API di `/api/agent/projects/:id/…` (`context`, `prd`, `tasks`, `tasks/next`, `tasks/:taskId/claim`, `note`, `complete`, `block`, `release`).
 
@@ -172,6 +191,7 @@ node --import tsx scripts/desktop-shell-test.mjs # menu aplikasi dan pesan saat 
 node --import tsx scripts/website-test.mjs        # jalur Website: berkas yang aman, versi, pratinjau, foto, kredit, ekspor
 node --import tsx scripts/website-design-test.mjs # referensi desain, huruf tanpa internet, satu daftar alat website
 node --import tsx scripts/import-test.mjs         # impor PRD dan brief: pembaca berkas, API acuan, pekerjaan agen, penilaian
+node --import tsx scripts/design-test.mjs         # BWADesain: dokumen dan perintah, komponen, prototipe, gerak, pekerjaan AI, audit, website, ekspor
 node scripts/launch-test.mjs          # menyalakan aplikasi desktop hasil build dari release/ lalu memeriksanya
 ```
 
@@ -196,10 +216,15 @@ server/connect.ts      sambungkan satu klik untuk Claude Code dan Codex
 server/website/        jalur Website: akses berkas yang aman, folder, versi, server pratinjau, foto, kredit, ekspor, referensi desain, huruf
 server/agents/website.ts  instruksi untuk pekerjaan website asisten (bangun, revisi)
 shared/websiteTools.ts satu daftar alat website_* yang boleh dipakai pekerjaan website
+shared/design/         inti BWADesain: model dokumen, perintah, komponen, variabel, gerak, audit, HTML, website, SVG
+server/design/         BWADesain di server: folder, versi, pekerjaan AI, alat agen, tangkapan layar, ekspor, jadi website
+server/agents/design.ts  instruksi untuk pekerjaan desain asisten
+shared/designTools.ts  satu daftar alat design_* yang boleh dipakai pekerjaan desain
+src/design/            layar BWADesain: kanvas, panel, kolom AI, mode Putar, ekspor
 server/references/     dokumen acuan yang diimpor: pembaca (PDF, Word, ODT, RTF, HTML), penyimpanan, bagian acuan untuk agen
 server/agents/assess.ts  penilai impor (daftar periksa, titik mulai) dan brief yang disusun dari dokumen
 shared/importFiles.ts  jenis berkas dan batas untuk impor, dipakai bersama server dan layar
-third_party/           karya pihak lain yang ikut BWA: data desain ui-ux-pro-max, lisensi frontend-design
+third_party/           karya pihak lain yang ikut BWA: data desain ui-ux-pro-max, lisensi frontend-design, taste-skill, web-interface-guidelines
 bridge/                MCP server (stdio) dan CLI untuk agent coding
 plugins/bwa/           plugin Claude Code (/bwa:start); juga dipasang sebagai /bwa oleh tombol Hubungkan, dan codex/ sebagai $bwa
 .claude-plugin/        marketplace plugin untuk repository ini
@@ -207,7 +232,7 @@ electron/main.ts       aplikasi desktop: server di dalam aplikasi, jendela, tray
 electron/platform.ts   yang berbeda di tiap sistem operasi: menu aplikasi, pesan saat menutup jendela
 shared/types.ts        model data bersama
 shared/setupGuide.ts   logika langkah panduan Hubungkan asisten AI; teksnya di src/lib/setupGuide.ts
-src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Topologi, Task, PRD, Website
+src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Topologi, Desain, Task, PRD, Website
 src/website/picker.js  pemilih elemen yang ditambahkan pratinjau ke setiap halaman website
 src/lib/editions.ts    isi tiap edisi: judul, nama sekolah, logo, gambar, daftar pembuat
 src/lib/brand.ts       edisi yang sedang dibangun, dan kutipan
@@ -222,6 +247,7 @@ scripts/               build desktop, ikon, tes
 - Server hanya mendengarkan di 127.0.0.1 dan menolak Host atau Origin selain localhost, jadi situs web lain tidak bisa memanggilnya.
 - Menyambungkan agent hanya mengubah konfigurasinya setelah kamu setuju, dan hanya entri milik BWA.
 - Alat website hanya menjangkau folder website proyek itu: jalur yang keluar folder, nama perangkat Windows, dan tautan yang menunjuk ke luar ditolak. Pratinjau berjalan di port-nya sendiri, di `p-<id>.localhost`, yang ditolak API sebagai origin.
+- Alat desain hanya mengubah desain proyek itu. Berkas `.bwadesain` dari orang lain diperiksa dulu: gambar hanya boleh dari folder `gambar/` miliknya, dan nama huruf atau id yang bisa menyisipkan CSS ditolak.
 - Dokumen acuan yang diimpor tetap di folder data BWA di komputer ini dan ikut terhapus bersama proyeknya. Yang dikirim ke asistenmu hanya teksnya, atau ringkasannya, di pekerjaan yang memakainya.
 - Untuk mengakses BWA dari perangkat lain, set `HOST=0.0.0.0` dan `BWA_ALLOWED_HOSTS` dengan sadar.
 
@@ -231,4 +257,4 @@ scripts/               build desktop, ikon, tes
 
 Lisensi MIT berlaku untuk kode. Logo Telkom Schools dan gambar sekolah di `editions/telkom/brand/` milik pemiliknya masing-masing dan tidak termasuk dalam lisensi ini. Logo dan gambar edisi umum di `editions/umum/brand/` dibuat untuk BWA dan termasuk dalam lisensi ini.
 
-`third_party/` berisi karya pihak lain dengan lisensinya sendiri: data desain ui-ux-pro-max buatan Next Level Builder (MIT, `third_party/ui-ux-pro-max/LICENSE`), dan lisensi skill frontend-design dari [anthropics/skills](https://github.com/anthropics/skills) (Apache License 2.0, `third_party/frontend-design/LICENSE.txt`), yang aturan desainnya diadaptasi di `server/agents/website.ts`. Huruf yang diunduh BWA ke sebuah website tetap memakai lisensinya sendiri, yang disimpan di sebelahnya di `fonts/`.
+`third_party/` berisi karya pihak lain dengan lisensinya sendiri: data desain ui-ux-pro-max buatan Next Level Builder (MIT, `third_party/ui-ux-pro-max/LICENSE`), dan lisensi skill frontend-design dari [anthropics/skills](https://github.com/anthropics/skills) (Apache License 2.0, `third_party/frontend-design/LICENSE.txt`), yang aturan desainnya diadaptasi di `server/agents/website.ts`. Untuk BWADesain, aturannya juga diadaptasi dari [taste-skill](https://github.com/Leonxlnx/taste-skill) buatan Leonxlnx (MIT, `third_party/taste-skill/LICENSE`) dan [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines) buatan Vercel (MIT, `third_party/web-interface-guidelines/LICENSE`) di `server/agents/design.ts`. Ikonnya dari [Lucide](https://lucide.dev) (ISC), dan PDF digabung dengan [pdf-lib](https://pdf-lib.js.org) (MIT). Pustaka geraknya ditulis BWA sendiri; GSAP dan React Bits hanya menjadi inspirasi, tanpa kode keduanya. Huruf yang diunduh BWA ke sebuah website tetap memakai lisensinya sendiri, yang disimpan di sebelahnya di `fonts/`.

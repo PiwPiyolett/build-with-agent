@@ -1463,6 +1463,15 @@ await withServer(async () => {
       toSiteDone.last.type === "done" && afterSite.stage === "website" && afterSite.website?.versions?.at(-1)?.label === "Sebelum dibuat dari desain" && afterSite.website.lastJob?.status === "done",
       "satu pekerjaan, satu versi untuk Batalkan; proyek pindah ke tahap Website",
     );
+    // A picture the website cannot hold (over 5 MB) stops the job before anything is written, naming the picture.
+    const versionsBefore = afterSite.website?.versions?.length;
+    const bigPicture = await api("POST", `/projects/${proj.id}/design/images`, { name: "foto-gedung.png", data: Buffer.concat([Buffer.from(LOGO), Buffer.alloc(6 * 1024 * 1024)]).toString("base64") });
+    await api("POST", `/projects/${proj.id}/design/commands`, { commands: [create("image", katalog.id, { name: "Foto", image: { src: bigPicture.src, fit: "cover" } }, "n_besar")] });
+    const tooBig = (await runAgent(`/projects/${proj.id}/agents/website/from-design`)).last;
+    const afterBig = await api("GET", `/projects/${proj.id}`);
+    check(tooBig.type === "error" && /foto-gedung\.png/.test(tooBig.message) && /5 MB/.test(tooBig.message), `gambar desain di atas 5 MB: Jadikan website berhenti dan menyebut gambarnya ("${tooBig.message ?? tooBig.type}")`);
+    check(afterBig.website?.versions?.length === versionsBefore && !fs.existsSync(path.join(siteFolder, "gambar", "foto-gedung.png")), "penolakan itu terjadi sebelum ada yang ditulis");
+    await api("POST", `/projects/${proj.id}/design/commands`, { commands: [{ name: "node.delete", params: { id: "n_besar" } }] });
 
     await api("PATCH", `/projects/${proj.id}`, { brief: planBrief });
     await api("PUT", `/projects/${proj.id}/topology`, planProject.topology);

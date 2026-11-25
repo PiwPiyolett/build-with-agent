@@ -26,6 +26,13 @@ const WEBSITE_STEPS = [
   { title: "Ekspor", note: "Unduh zip siap unggah, lengkap dengan panduan cara mengunggahnya." },
 ];
 
+const DESIGN_STEPS = [
+  { title: "Mulai dari desain", note: "Di Halaman Utama, atau pilih Desain dulu sebelum Task dan Website." },
+  { title: "Rancang layarnya", note: "Gambar sendiri seperti di Figma, atau minta AI lewat kolom di bawah kanvas." },
+  { title: "Putar dan periksa", note: "Coba prototipenya dengan tombol Putar, lalu buka Audit desain." },
+  { title: "Teruskan", note: "Bagi jadi task, Jadikan website, atau ekspor ke PNG, SVG, dan PDF." },
+];
+
 const QUESTIONS = [
   {
     q: "Apakah BWA berbayar?",
@@ -66,6 +73,26 @@ const QUESTIONS = [
   {
     q: "Dokumen acuanku dikirim ke mana?",
     a: "Berkasnya tetap di laptop ini dan ikut terhapus bersama proyeknya. Yang dikirim ke Claude atau ChatGPT hanya teksnya, atau ringkasannya kalau dokumennya panjang, lewat akunmu sendiri.",
+  },
+  {
+    q: "Apakah BWADesain butuh AI?",
+    a: "Tidak. Menggambar layar, membuat komponen, dan memutar prototipe bisa tanpa AI. Asisten baru dipakai kalau kamu menulis permintaan di bawah kanvas, memakai Buat desain dengan AI, atau menekan Tinjau dengan AI.",
+  },
+  {
+    q: "Bagaimana membatalkan hasil AI di desain?",
+    a: "Tekan Batalkan di catatan yang muncul di atas kolom AI. Desain kembali ke keadaan sebelum pekerjaan itu. Ctrl+Z hanya membatalkan perubahanmu sendiri.",
+  },
+  {
+    q: "Desainku disimpan di mana, dan bagaimana membagikannya?",
+    a: "Di folder Documents\\BWA, di subfolder desain milik proyeknya. Untuk membagikannya, pilih Ekspor lalu .bwadesain. Penerimanya membuka berkas itu lewat Buka .bwadesain di Halaman Utama.",
+  },
+  {
+    q: "Kenapa ekspor PNG, SVG, dan PDF tidak bisa dipilih?",
+    a: "Ketiganya digambar oleh jendela tersembunyi milik aplikasi desktop BWA. Kalau BWA dibuka di browser, yang tersedia hanya berkas .bwadesain.",
+  },
+  {
+    q: "Kenapa Jadikan website menolak gambarku?",
+    a: "Gambar di website paling besar 5 MB, sedangkan di desain boleh sampai 20 MB. BWA menyebut gambar mana yang terlalu besar sebelum menulis apa pun. Perkecil gambarnya, ganti di desain, lalu coba lagi.",
   },
   {
     q: "Kenapa aplikasi Claude terus meminta izin saat membangun website?",
@@ -143,6 +170,15 @@ export function HelpPage() {
             Asisten AI membuat website tampilan (HTML, CSS, dan JavaScript) yang bisa dibuka tanpa internet, lalu kamu melihat dan memperbaikinya langsung di BWA.
           </p>
           <StepRow steps={WEBSITE_STEPS} />
+        </section>
+
+        <section className="glass-card col-span-6 rounded-3xl p-[22px]">
+          <div className="eyebrow mb-1.5">BWADesain</div>
+          <h2 className="display text-[20px] leading-tight tracking-[-0.02em] text-ink">Mendesain dengan BWADesain</h2>
+          <p className="mt-1 text-[14.5px] text-steel">
+            Rancang layar aplikasi atau website lebih dulu. Desainnya lalu menjadi acuan task untuk agent coding, atau langsung menjadi halaman website.
+          </p>
+          <StepRow steps={DESIGN_STEPS} />
         </section>
 
         <section className="glass-card col-span-6 rounded-3xl px-[22px] py-2" aria-label="Tanya jawab">
