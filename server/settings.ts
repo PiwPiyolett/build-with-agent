@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AgentKey, BrainProvider, HandoverMode, PublicSettings } from "../shared/types.ts";
 import { DATA_DIR, writeFileAtomic } from "./store.ts";
-import { clampInt, pick, str } from "./util.ts";
+import { clampInt, HttpError, pick, str } from "./util.ts";
+import { defaultWebsiteRoot } from "./website/folder.ts";
 
 export interface Settings {
   provider: BrainProvider;
@@ -14,6 +15,8 @@ export interface Settings {
   temperature: number;
   maxTokens: number;
   timeoutSec: number;
+  /** where new website folders are made; "" = Documents\BWA. Existing websites keep their folder. */
+  websiteRoot: string;
   /** opt-in to 9router from settings.json (the desktop app reads no .env); see routerEnabled() */
   enable9router?: boolean;
 }
@@ -54,6 +57,7 @@ function fromEnv(): Settings {
     temperature: Number(env.NINEROUTER_TEMPERATURE ?? 0.7),
     maxTokens: clampInt(env.NINEROUTER_MAX_TOKENS, 0, 200_000, 12_000),
     timeoutSec: clampInt(env.NINEROUTER_TIMEOUT_SEC, 30, 1800, 300),
+    websiteRoot: "",
   };
 }
 
@@ -82,6 +86,8 @@ export interface SettingsPatch {
   temperature?: number;
   maxTokens?: number;
   timeoutSec?: number;
+  /** "" = back to Documents\BWA */
+  websiteRoot?: string;
 }
 
 export function updateSettings(patch: SettingsPatch): Settings {
@@ -102,6 +108,14 @@ export function updateSettings(patch: SettingsPatch): Settings {
   }
   if (patch.maxTokens !== undefined) s.maxTokens = clampInt(patch.maxTokens, 0, 200_000, 12_000);
   if (patch.timeoutSec !== undefined) s.timeoutSec = clampInt(patch.timeoutSec, 30, 1800, 300);
+  if (patch.websiteRoot !== undefined) {
+    const root = str(patch.websiteRoot, 500);
+    // A relative path would land wherever the app happens to run from, which no one can see or predict.
+    if (root && !path.isAbsolute(root)) {
+      throw new HttpError(400, `Lokasi folder website harus jalur lengkap, misalnya D:\\Website. "${root}" bukan jalur lengkap.`);
+    }
+    s.websiteRoot = root;
+  }
   current = enforceProvider(s);
   writeFileAtomic(FILE, JSON.stringify(s, null, 2));
   return s;
@@ -130,5 +144,12 @@ export function publicSettings(s = getSettings()): PublicSettings {
     temperature: s.temperature,
     maxTokens: s.maxTokens,
     timeoutSec: s.timeoutSec,
+    websiteRoot: s.websiteRoot,
+    websiteRootDefault: defaultWebsiteRoot(),
   };
+}
+
+/** The folder new websites are made in. */
+export function websiteRoot(s = getSettings()): string {
+  return s.websiteRoot || defaultWebsiteRoot();
 }

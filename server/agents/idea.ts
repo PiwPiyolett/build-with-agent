@@ -5,6 +5,7 @@
 
 import type { Brief, IdeaDimension, IdeaExploration, IdeaOption, Project } from "../../shared/types.ts";
 import { chatJson, type JsonChatOptions } from "../llm.ts";
+import { referencesFor } from "../references/context.ts";
 import { asArray, isRecord, reserveId, str, strList } from "../util.ts";
 
 type RunOpts = Pick<JsonChatOptions, "signal" | "onProgress" | "onStatus">;
@@ -110,18 +111,20 @@ export function normalizeExploration(raw: unknown, prompt: string): IdeaExplorat
 
 export async function explore(project: Project, feedback: string, run: RunOpts): Promise<IdeaExploration> {
   const prev = project.idea;
+  const refs = await referencesFor(project, "idea", run);
   const user = [
     `Raw idea:\n"""\n${project.prompt}\n"""`,
     feedback && prev
       ? `This is a new round. Previous working title: "${prev.title}". Previous summary: ${prev.summary}\n` +
         `User feedback to apply:\n"""\n${feedback}\n"""\nKeep whatever the feedback does not ask to change.`
       : "",
+    refs.text,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   run.onStatus?.("Agent 1 membaca ide dan menyusun pilihan…");
-  const raw = await chatJson({ agent: "idea", system: EXPLORE_SYSTEM, user, ...run });
+  const raw = await chatJson({ agent: "idea", system: EXPLORE_SYSTEM, user, ...run, ...refs.chat });
   return normalizeExploration(raw, project.prompt);
 }
 
@@ -142,17 +145,19 @@ export async function moreOptions(
   run: RunOpts,
 ): Promise<IdeaOption[]> {
   const idea = project.idea!;
+  const refs = await referencesFor(project, "idea", run);
   const user = [
     `App idea: ${idea.title}: ${idea.summary}`,
     `Dimension: ${dimension.label}${dimension.question ? ` (${dimension.question})` : ""}`,
     `Existing options:\n${dimension.options.map((o) => `- ${o.label}`).join("\n")}`,
     hint ? `The user wants options in this direction: ${hint}` : "",
+    refs.text,
   ]
     .filter(Boolean)
     .join("\n\n");
 
   run.onStatus?.(`Agent 1 mencari pilihan baru untuk "${dimension.label}"…`);
-  const raw = await chatJson({ agent: "idea", system: MORE_SYSTEM, user, temperature: 0.9, ...run });
+  const raw = await chatJson({ agent: "idea", system: MORE_SYSTEM, user, temperature: 0.9, ...run, ...refs.chat });
   const taken = new Set(dimension.options.map((o) => o.id));
   const existing = new Set(dimension.options.map((o) => o.label.toLowerCase()));
   return normalizeOptions(isRecord(raw) ? raw.options : raw, taken).filter(
@@ -161,6 +166,13 @@ export async function moreOptions(
 }
 
 // ---------- brief ----------
+
+/** The brief's JSON shape, shared with the import agent, which writes a brief from the user's documents. */
+export const BRIEF_JSON = `{"name":"short brandable product name","oneLiner":"one sentence","problem":"1-2 sentences","solution":"2-3 sentences",
+"targetUsers":["..."],"platforms":["..."],"coreValue":"the single most important value, 1 sentence",
+"keyCapabilities":["5-8 concrete capabilities"],"monetization":"1 sentence",
+"techStack":["e.g. Next.js 15","Supabase (Postgres + Auth)","Tailwind CSS"],
+"mvpScope":"what the first release includes and explicitly excludes, 2-3 sentences","constraints":["notable constraints or assumptions"]}`;
 
 const BRIEF_SYSTEM = `BWA agent: idea.brief
 You are Agent 1, the Idea Developer in BWA. The user explored their idea and made choices.
@@ -171,11 +183,7 @@ Rules:
 - Options the user typed themselves (marked "custom") carry extra weight. Honour the user's notes.
 - Tech stack must be concrete (framework, database, hosting), consistent with the chosen platform.
 - Output ONLY compact JSON:
-{"name":"short brandable product name","oneLiner":"one sentence","problem":"1-2 sentences","solution":"2-3 sentences",
-"targetUsers":["..."],"platforms":["..."],"coreValue":"the single most important value, 1 sentence",
-"keyCapabilities":["5-8 concrete capabilities"],"monetization":"1 sentence",
-"techStack":["e.g. Next.js 15","Supabase (Postgres + Auth)","Tailwind CSS"],
-"mvpScope":"what the first release includes and explicitly excludes, 2-3 sentences","constraints":["notable constraints or assumptions"]}`;
+${BRIEF_JSON}`;
 
 export function describeSelections(project: Project): string {
   const idea = project.idea;
@@ -222,14 +230,18 @@ export function normalizeBrief(raw: unknown, fallbackName: string): Brief {
 
 export async function synthesizeBrief(project: Project, run: RunOpts): Promise<Brief> {
   const idea = project.idea!;
+  const refs = await referencesFor(project, "idea", run);
   const user = [
     `Raw idea:\n"""\n${project.prompt}\n"""`,
     `Sharpened idea: ${idea.title}: ${idea.tagline}\n${idea.summary}\nProblem: ${idea.problem}`,
     `User choices:\n${describeSelections(project)}`,
-  ].join("\n\n");
+    refs.text,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   run.onStatus?.("Agent 1 merangkum pilihanmu menjadi brief proyek…");
-  const raw = await chatJson({ agent: "idea", system: BRIEF_SYSTEM, user, temperature: 0.4, ...run });
+  const raw = await chatJson({ agent: "idea", system: BRIEF_SYSTEM, user, temperature: 0.4, ...run, ...refs.chat });
   return normalizeBrief(raw, idea.title);
 }
 

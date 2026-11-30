@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Globe, Trash2 } from "lucide-react";
 import type { ProjectSummary } from "../../shared/types";
 import { useConfirm, useToast } from "../components/ui";
 import { api } from "../lib/api";
@@ -10,22 +10,36 @@ import { projectHref } from "../lib/router";
 const RADIUS = 24;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-function Ring({ percent }: { percent: number | null }) {
-  const label = percent === null ? "Belum ada task" : `${percent}% task selesai`;
+/** Tasks fill the ring by share done. A website has no tasks to count: the ring is full once it has a front page. */
+function Ring({ percent, website }: { percent: number | null; website?: "empty" | "built" }) {
+  const label = website
+    ? website === "built"
+      ? "Website sudah punya halaman"
+      : "Website belum dibangun"
+    : percent === null
+      ? "Belum ada task"
+      : `${percent}% task selesai`;
+  const fill = website ? (website === "built" ? 100 : 0) : (percent ?? 0);
   return (
     <div className="progress-ring" role="img" aria-label={label} title={label}>
       <svg viewBox="0 0 58 58" aria-hidden>
         <circle cx="29" cy="29" r={RADIUS} stroke="#efeff2" />
-        {!!percent && <circle className="progress-ring-fill" cx="29" cy="29" r={RADIUS} stroke="url(#ring-red)" strokeLinecap="round" strokeDasharray={`${(CIRCUMFERENCE * percent) / 100} ${CIRCUMFERENCE}`} />}
+        {!!fill && <circle className="progress-ring-fill" cx="29" cy="29" r={RADIUS} stroke="url(#ring-red)" strokeLinecap="round" strokeDasharray={`${(CIRCUMFERENCE * fill) / 100} ${CIRCUMFERENCE}`} />}
       </svg>
-      <b className={cx(percent === null && "font-medium text-mute")}>{percent === null ? "–" : `${percent}%`}</b>
+      {website ? (
+        <b className={website === "built" ? "text-brand-deep" : "text-mute"}>
+          <Globe size={18} strokeWidth={2.2} />
+        </b>
+      ) : (
+        <b className={cx(percent === null && "font-medium text-mute")}>{percent === null ? "–" : `${percent}%`}</b>
+      )}
     </div>
   );
 }
 
 const STEP_COLOR: Record<ProgressStepState, string> = {
   done: "text-ink-2",
-  current: "text-telkom-deep",
+  current: "text-brand-deep",
   todo: "text-mute",
 };
 
@@ -34,7 +48,7 @@ function ProjectCard({ project, onRemove }: { project: ProjectSummary; onRemove:
   return (
     <li className="lift glass-card group relative rounded-[20px]">
       <a href={projectHref(project.id)} className="grid grid-cols-[58px_minmax(0,1fr)] items-center gap-4 py-3.5 pl-3.5 pr-5 sm:grid-cols-[58px_minmax(0,1fr)_auto]">
-        <Ring percent={percent} />
+        <Ring percent={percent} website={project.stage === "website" && project.website !== "none" ? project.website : undefined} />
         <div className="min-w-0">
           <h2 className="display truncate text-[17px] leading-tight tracking-[-0.016em] text-ink">{project.name}</h2>
           <p className="truncate text-[13.5px] text-steel">{project.prompt}</p>

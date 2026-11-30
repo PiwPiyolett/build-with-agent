@@ -1,11 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Check, Plus, Router, X } from "lucide-react";
-import type { IdeaDimension, IdeaDirection, IdeaOption, Project, Selections } from "../../shared/types";
+import { ArrowRight, Check, Globe, PenTool, Plus, Router, X } from "lucide-react";
+import type { Brief, IdeaDimension, IdeaDirection, IdeaOption, Project, Selections, StartPoint } from "../../shared/types";
 import type { AgentRunner } from "../components/AgentRun";
+import { AssessmentDialog } from "../components/AssessmentDialog";
+import { BriefDialog } from "../components/BriefDialog";
 import { useConfirm, useToast } from "../components/ui";
+import { WishesDialog } from "../components/WebsiteWishes";
 import { api } from "../lib/api";
 import { cx, randomId } from "../lib/format";
+import { ideaStep, type IdeaStep } from "../lib/imports";
 import { navigate, projectHref } from "../lib/router";
+import { websiteBuildStep } from "./WebsiteStage";
+
+const QUICK_BODY =
+  "Agent 1 merangkum pilihanmu menjadi brief, lalu asisten AI membangun seluruh website darinya tanpa topologi fitur. Hasilnya tampil di layar Website, dan topologi tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu.";
+
+/** Desain dulu on the quick path: a design inside the website folder (made the first time), then the canvas. */
+async function openWebsiteDesign(project: Project, setProject: (p: Project) => void, onError: (message: string) => void) {
+  try {
+    if (!project.design) await api.createDesign(project.id, "website");
+    setProject(await api.project(project.id));
+    navigate(projectHref(project.id, "design"));
+  } catch (err) {
+    onError((err as Error).message);
+  }
+}
 
 interface Props {
   project: Project;
@@ -18,9 +37,11 @@ export function IdeaStage({ project, setProject, runner }: Props) {
   const confirm = useConfirm();
   const [sel, setSel] = useState<Selections>(project.selections);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [quickOpen, setQuickOpen] = useState(false);
   const pending = useRef<Selections | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const autoRan = useRef(false);
+  /** Steps this screen has already started by itself, so a failed one waits for its button instead of looping. */
+  const autoRan = useRef(new Set<IdeaStep>());
   const idea = project.idea;
 
   const flush = async () => {
@@ -71,27 +92,97 @@ export function IdeaStage({ project, setProject, runner }: Props) {
       },
     );
 
+  // What this screen does by itself comes from the project alone (src/lib/imports.ts), so an import picks up where it
+  // stopped after a reload: assess the documents, offer the start points, or explore the idea as before.
+  const step = ideaStep(project);
+  const [assessOpen, setAssessOpen] = useState(false);
+
+  const assess = () =>
+    runner.start([{ agent: 1, label: "Menilai kelengkapan dokumenmu", path: `/projects/${project.id}/agents/import/assess` }], {
+      onDone: ([result]) => setProject(result as Project),
+    });
+
+  const startFrom = (point: StartPoint) => {
+    setAssessOpen(false);
+    const labels: Record<StartPoint, string> = {
+      idea: "Menyiapkan tahap Ide",
+      topology: "Menyusun brief dari dokumenmu",
+      path: "Menyusun brief dan peta fitur dari dokumenmu",
+    };
+    void runner.start([{ agent: 1, label: labels[point], path: `/projects/${project.id}/agents/import/start`, body: { start: point } }], {
+      onDone: ([result]) => {
+        setProject(result as Project);
+        if (point === "path") navigate(projectHref(project.id, "topology"));
+      },
+    });
+  };
+
   useEffect(() => {
-    if (!project.idea && !autoRan.current && !runner.state) {
-      autoRan.current = true;
-      void explore();
+    if (step === "choose") setAssessOpen(true);
+    if (runner.state || autoRan.current.has(step)) return;
+    if (step === "assess" || step === "explore") {
+      autoRan.current.add(step);
+      void (step === "assess" ? assess() : explore());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [step]);
+
+  const assessmentDialog = project.assessment && (
+    <AssessmentDialog
+      open={assessOpen && step === "choose"}
+      assessment={project.assessment}
+      busy={runner.busy}
+      onClose={() => setAssessOpen(false)}
+      onStart={startFrom}
+    />
+  );
+
+  if (step === "brief" && project.brief) {
+    return <BriefFromDocuments project={project} setProject={setProject} runner={runner} />;
+  }
 
   if (!idea) {
+    const documents = project.references.filter((r) => r.kind === "text");
     return (
       <div className="mx-auto w-full max-w-[720px] px-4 py-14 sm:px-6">
         <div className="card p-6">
           <div className="eyebrow">Ide awal</div>
           <p className="mt-2 text-[17px] leading-relaxed text-ink">{project.prompt}</p>
-          <p className="mt-4 text-[14px] text-steel">
-            Agent 1 akan mengembangkan kalimat ini menjadi arah proyek dan pilihan yang bisa kamu klik.
-          </p>
-          <button className="btn btn-primary mt-5" onClick={() => explore()} disabled={runner.busy}>
-            <Router size={16} /> Kembangkan ide
-          </button>
+          {documents.length > 0 && (
+            <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Dokumen acuan">
+              {documents.map((d) => (
+                <li key={d.id} className="tag normal-case tracking-normal">
+                  {d.name}
+                </li>
+              ))}
+            </ul>
+          )}
+          {step === "assess" ? (
+            <>
+              <p className="mt-4 text-[14px] text-steel">Agent 1 membaca dokumenmu dan menilai bagian mana yang sudah lengkap.</p>
+              <button className="btn btn-primary mt-5" onClick={() => void assess()} disabled={runner.busy}>
+                <Router size={16} /> Nilai dokumen
+              </button>
+            </>
+          ) : step === "choose" ? (
+            <>
+              <p className="mt-4 text-[14px] text-steel">Dokumenmu sudah dinilai. Pilih dari mana proyek ini dimulai.</p>
+              <button className="btn btn-primary mt-5" onClick={() => setAssessOpen(true)} disabled={runner.busy}>
+                Pilih titik mulai <ArrowRight size={16} />
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mt-4 text-[14px] text-steel">
+                Agent 1 akan mengembangkan kalimat ini menjadi arah proyek dan pilihan yang bisa kamu klik.
+              </p>
+              <button className="btn btn-primary mt-5" onClick={() => explore()} disabled={runner.busy}>
+                <Router size={16} /> Kembangkan ide
+              </button>
+            </>
+          )}
         </div>
+        {assessmentDialog}
       </div>
     );
   }
@@ -202,6 +293,37 @@ export function IdeaStage({ project, setProject, runner }: Props) {
     );
   };
 
+  /** The quick path: the brief, then the whole website, skipping the feature map. */
+  const buildWebsiteNow = async (wishes: string) => {
+    setQuickOpen(false);
+    await flush();
+    void runner.start(
+      [
+        { agent: 1, label: "Merangkum pilihanmu menjadi brief proyek", path: `/projects/${project.id}/agents/idea/brief` },
+        websiteBuildStep(project.id, { wishes }),
+      ],
+      {
+        onStep: (i, result) => i === 0 && setProject(result as Project),
+        onDone: (results) => {
+          setProject(results[1] as Project);
+          navigate(projectHref(project.id, "website"));
+        },
+      },
+    );
+  };
+
+  /** The quick path's other way: the brief first, then the design the website will be made from. */
+  const designFirst = async () => {
+    setQuickOpen(false);
+    await flush();
+    void runner.start([{ agent: 1, label: "Merangkum pilihanmu menjadi brief proyek", path: `/projects/${project.id}/agents/idea/brief` }], {
+      onDone: ([result]) => {
+        setProject(result as Project);
+        void openWebsiteDesign(result as Project, setProject, (message) => toast(message, "error"));
+      },
+    });
+  };
+
   const picked = Object.values(sel.choices).reduce((n, ids) => n + ids.length, 0);
   const direction = idea.directions.find((d) => d.id === sel.directionId);
 
@@ -289,7 +411,16 @@ export function IdeaStage({ project, setProject, runner }: Props) {
                   <span className="text-steel"> · yang kosong akan dipilihkan Agent 1</span>
                 )}
               </div>
-              <div className="flex flex-1 justify-end gap-2">
+              <div className="flex flex-1 flex-wrap justify-end gap-2">
+                {project.website ? (
+                  <a className="btn btn-secondary" href={projectHref(project.id, "website")}>
+                    <Globe size={16} /> Lihat website
+                  </a>
+                ) : (
+                  <button className="btn btn-secondary" onClick={() => setQuickOpen(true)} disabled={runner.busy} title="Tanpa topologi: brief langsung dijadikan website">
+                    <Globe size={16} /> Langsung bangun website
+                  </button>
+                )}
                 {project.topology && (
                   <a className="btn btn-secondary" href={projectHref(project.id, "topology")}>
                     Lihat topologi
@@ -304,6 +435,16 @@ export function IdeaStage({ project, setProject, runner }: Props) {
           </div>
         </div>
       </div>
+      <WishesDialog
+        open={quickOpen}
+        title="Langsung bangun website?"
+        body={QUICK_BODY}
+        confirmLabel="Bangun website"
+        busy={runner.busy}
+        onClose={() => setQuickOpen(false)}
+        onConfirm={(wishes) => void buildWebsiteNow(wishes)}
+        secondary={{ label: "Desain dulu", icon: <PenTool size={15} />, onClick: () => void designFirst() }}
+      />
     </div>
   );
 }
@@ -499,6 +640,111 @@ function RefineCard({ onRefine, disabled }: { onRefine: (feedback: string) => vo
       >
         <Router size={14} /> Susun ulang pilihan
       </button>
+    </div>
+  );
+}
+
+/**
+ * Started at Topologi from imported documents: the brief Agent 1 wrote from them, to check or edit, then the feature
+ * map (Agent 2 only, as the brief is already there) or the quick path to a website.
+ */
+function BriefFromDocuments({ project, setProject, runner }: Props) {
+  const toast = useToast();
+  const brief = project.brief as Brief;
+  const [editing, setEditing] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+
+  const saveBrief = async (next: Brief) => {
+    try {
+      setProject(await api.patchProject(project.id, { brief: next }));
+      setEditing(false);
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
+  const mapFeatures = () =>
+    void runner.start([{ agent: 2, label: "Memetakan modul, fitur, dan integrasi", path: `/projects/${project.id}/agents/topology/generate` }], {
+      onDone: ([result]) => {
+        setProject(result as Project);
+        navigate(projectHref(project.id, "topology"));
+      },
+    });
+
+  const buildWebsiteNow = (wishes: string) => {
+    setQuickOpen(false);
+    void runner.start([websiteBuildStep(project.id, { wishes })], {
+      onDone: ([result]) => {
+        setProject(result as Project);
+        navigate(projectHref(project.id, "website"));
+      },
+    });
+  };
+
+  const rows: [string, string | string[]][] = [
+    ["Masalah", brief.problem],
+    ["Solusi", brief.solution],
+    ["Pengguna", brief.targetUsers],
+    ["Kemampuan utama", brief.keyCapabilities],
+    ["Cakupan rilis pertama", brief.mvpScope],
+    ["Teknologi", brief.techStack],
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-[760px] px-4 py-10 sm:px-6">
+      <div className="card p-6">
+        <div className="eyebrow">Brief dari dokumen acuan · Agent 1</div>
+        <h2 className="display mt-2 text-[26px] leading-[1.1] text-ink">{brief.name}</h2>
+        {brief.oneLiner && <p className="mt-2 text-[15px] font-semibold leading-snug text-ink-2">{brief.oneLiner}</p>}
+        <dl className="mt-4 space-y-3 border-t border-rule-2 pt-4">
+          {rows
+            .filter(([, value]) => (Array.isArray(value) ? value.length > 0 : !!value))
+            .map(([label, value]) => (
+              <div key={label}>
+                <dt className="eyebrow mb-0.5">{label}</dt>
+                <dd className="text-[14px] leading-relaxed text-ink-2">{Array.isArray(value) ? value.join(" · ") : value}</dd>
+              </div>
+            ))}
+        </dl>
+        <p className="mt-5 text-[13.5px] text-steel">
+          Periksa dulu brief ini. Langkah berikutnya memetakan fitur dari brief dan dokumenmu, atau langsung membangun website.
+        </p>
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button className="btn btn-ghost" onClick={() => setEditing(true)} disabled={runner.busy}>
+            Ubah brief
+          </button>
+          {project.website ? (
+            <a className="btn btn-secondary" href={projectHref(project.id, "website")}>
+              <Globe size={16} /> Lihat website
+            </a>
+          ) : (
+            <button className="btn btn-secondary" onClick={() => setQuickOpen(true)} disabled={runner.busy}>
+              <Globe size={16} /> Langsung bangun website
+            </button>
+          )}
+          <button className="btn btn-primary" onClick={mapFeatures} disabled={runner.busy}>
+            Petakan fitur <ArrowRight size={16} />
+          </button>
+        </div>
+      </div>
+      <BriefDialog open={editing} brief={brief} onClose={() => setEditing(false)} onSave={saveBrief} />
+      <WishesDialog
+        open={quickOpen}
+        title="Langsung bangun website?"
+        body="Asisten AI membangun seluruh website dari brief ini dan dokumen acuanmu, tanpa topologi fitur. Topologi tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu."
+        confirmLabel="Bangun website"
+        busy={runner.busy}
+        onClose={() => setQuickOpen(false)}
+        onConfirm={buildWebsiteNow}
+        secondary={{
+          label: "Desain dulu",
+          icon: <PenTool size={15} />,
+          onClick: () => {
+            setQuickOpen(false);
+            void openWebsiteDesign(project, setProject, (message) => toast(message, "error"));
+          },
+        }}
+      />
     </div>
   );
 }

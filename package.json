@@ -1,7 +1,7 @@
 {
   "name": "bwa",
   "productName": "Build With Agent",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -32,7 +32,8 @@
     "desktop:dist": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --win nsis",
     "bwa": "node bridge/cli.mjs",
     "desktop:dist:mac": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --mac dmg",
-    "desktop:dist:linux": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --linux AppImage"
+    "desktop:dist:linux": "node scripts/make-icons.mjs && vite build && node scripts/build-desktop.mjs && electron-builder --linux AppImage",
+    "desktop:dist:umum": "node scripts/dist-umum.mjs"
   },
   "devDependencies": {
     "@dagrejs/dagre": "^3.1.1",
@@ -52,9 +53,13 @@
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
+    "fflate": "^0.8.3",
     "hono": "^4.13.10",
     "lucide-react": "^1.48.0",
+    "mammoth": "^1.13.0",
     "mermaid": "^12.0.0",
+    "parse5": "^8.1.1",
+    "pdf-lib": "^1.17.1",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-markdown": "^10.1.0",
@@ -62,6 +67,7 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "unpdf": "^2.2.1",
     "vite": "^8.3.1",
     "zod": "^4.6.5"
   },

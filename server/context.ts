@@ -1,5 +1,6 @@
 // Markdown views of a project for coding agents (MCP tool results, CLI output, AGENTS.md export).
 
+import type { ScreenInfo } from "../shared/design/describe.ts";
 import type { HandoverMode, Project, Task, TaskStatus, TopoNode } from "../shared/types.ts";
 import { countTasks } from "./store.ts";
 import { nextTask, orderedTasks, unmetDependencies } from "./taskOps.ts";
@@ -56,6 +57,14 @@ export function taskMarkdown(project: Project, t: Task): string {
   if (deps.length) out.push(`Depends on: ${deps.join(", ")}`);
   out.push("", "### Description", t.description || "-");
   if (features.length) out.push("", "### Related features", ...features.map((f) => `- ${f}`));
+  if (t.screens?.length) {
+    out.push(
+      "",
+      "### Design screens",
+      ...t.screens.map((s) => `- ${s.name} (screen_id ${s.id})`),
+      "Build these screens to match the project's BWADesain design: call get_design_screen with this project_id and each screen_id to read its layers, styles, a reference HTML/CSS rendering and a picture.",
+    );
+  }
   if (t.acceptance.length) out.push("", "### Acceptance criteria", ...t.acceptance.map((a) => `- [ ] ${a}`));
   if (t.agentHint) out.push("", "### Implementation hint", t.agentHint);
   if (notes.length) {
@@ -100,10 +109,12 @@ export const WORKFLOW_RULES = [
   "- Stuck or need a human decision? Call `block_task` with the reason, then continue with another task.",
   "- Long task? Post progress with `add_task_note`.",
   "- Found necessary work that is not planned? Call `create_task` instead of silently expanding scope.",
+  "- A task that lists design screens: read each one with `get_design_screen` and build it to match.",
   "- Never mark a task done unless its acceptance criteria are met.",
 ];
 
-export function contextMarkdown(project: Project): string {
+/** `screens`: the design's screens when the project has a BWADesain design. */
+export function contextMarkdown(project: Project, screens: ScreenInfo[] = []): string {
   const b = project.brief;
   const name = b?.name || project.idea?.title || project.name;
   const out = [`# ${name}`, b?.oneLiner || project.idea?.tagline || "", "", `Project id: \`${project.id}\``, ""];
@@ -126,6 +137,14 @@ export function contextMarkdown(project: Project): string {
     out.push("## Idea", project.prompt, "");
   }
   out.push("## Feature map", ...featureMap(project), "");
+  if (screens.length) {
+    out.push(
+      "## Design",
+      `The project has a BWADesain design with ${screens.length} screen${screens.length === 1 ? "" : "s"}. Before building a screen, read it with get_design_screen (project_id, screen_id) and match it.`,
+      ...screens.map((s) => `- ${s.name} (${s.id}) · ${s.width} × ${s.height}`),
+      "",
+    );
+  }
   if (project.phases.length) {
     out.push("## Phases");
     for (const p of project.phases) {

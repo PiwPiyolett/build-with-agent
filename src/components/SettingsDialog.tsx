@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bot, Info, Palette, Settings, SlidersHorizontal, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, FolderOpen, Info, Palette, Settings, SlidersHorizontal, Workflow, type LucideIcon } from "lucide-react";
 import { agentLabel } from "../../shared/setupGuide";
 import type { AgentKey, BrainProvider, BrainWorker, HandoverMode, PublicSettings } from "../../shared/types";
 import { ROUTER_DASHBOARD, useApp } from "../App";
@@ -17,7 +17,7 @@ const SECTIONS: { key: SectionKey; label: string; note: string; icon: LucideIcon
   { key: "behavior", label: "Cara kerja", note: "Atur yang dilakukan asisten setelah task terbentuk.", icon: Workflow },
   { key: "appearance", label: "Tampilan", note: "Atur tampilan BWA di laptop ini.", icon: Palette },
   { key: "advanced", label: "Lanjutan", note: "Biasanya tidak perlu diubah.", icon: SlidersHorizontal },
-  { key: "about", label: "Tentang", note: "Orang-orang yang membuat BWA.", icon: Info },
+  { key: "about", label: "Tentang", note: "Edisi BWA ini dan orang-orang yang membuatnya.", icon: Info },
 ];
 
 function SettingsNav({ sections, active, onPick }: { sections: typeof SECTIONS; active: SectionKey; onPick: (key: SectionKey) => void }) {
@@ -57,7 +57,7 @@ const AGENT_FIELDS: { key: AgentKey; n: 1 | 2 | 3; hint: string }[] = [
 
 export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
-  const { openGuide, backgroundMotion, setBackgroundMotion } = useApp();
+  const { openGuide, backgroundMotion, setBackgroundMotion, desktop } = useApp();
   const listId = useId();
   const [motion, setMotion] = useState(backgroundMotion);
   const [section, setSection] = useState<SectionKey>("assistant");
@@ -72,6 +72,8 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
   const [temperature, setTemperature] = useState(0.7);
   const [maxTokens, setMaxTokens] = useState(12000);
   const [timeoutSec, setTimeoutSec] = useState(300);
+  /** "" = Documents\BWA */
+  const [websiteRoot, setWebsiteRoot] = useState("");
   const [conn, setConn] = useState<(ConnectionTest & { testing?: boolean }) | null>(null);
   const [modelTest, setModelTest] = useState<(ModelTest & { testing?: boolean }) | null>(null);
   const [saving, setSaving] = useState(false);
@@ -103,8 +105,19 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
       setTemperature(s.temperature);
       setMaxTokens(s.maxTokens);
       setTimeoutSec(s.timeoutSec);
+      setWebsiteRoot(s.websiteRoot);
     });
   }, [open]);
+
+  /** The desktop app opens Windows' own folder dialog; cancelling it changes nothing. */
+  const chooseFolder = async () => {
+    try {
+      const { folder } = await api.pickFolder();
+      if (folder) setWebsiteRoot(folder);
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
 
   // Probe 9router only when it is the chosen brain, so MCP users do not see its connection errors.
   useEffect(() => {
@@ -137,6 +150,7 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
         temperature,
         maxTokens,
         timeoutSec,
+        websiteRoot: websiteRoot.trim(),
       });
       setBackgroundMotion(motion);
       toast(provider === "mcp" ? "Pengaturan disimpan." : "Pengaturan 9router disimpan.", "success");
@@ -170,7 +184,7 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
       onClose={onClose}
       title={
         <span className="flex items-center gap-2.5">
-          <Settings size={20} className="text-telkom-deep" aria-hidden />
+          <Settings size={20} className="text-brand-deep" aria-hidden />
           Pengaturan
         </span>
       }
@@ -361,7 +375,7 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
           {provider === "9router" && (
           <p className="rounded-xl bg-wash px-3.5 py-3 text-[13px] leading-relaxed text-ink-2">
             9router belum jalan? Buka terminal lalu jalankan <span className="kbd">9router</span>. Di{" "}
-            <a className="font-semibold text-telkom-deep underline underline-offset-2" href={ROUTER_DASHBOARD} target="_blank" rel="noreferrer">
+            <a className="font-semibold text-brand-deep underline underline-offset-2" href={ROUTER_DASHBOARD} target="_blank" rel="noreferrer">
               dashboard 9router
             </a>
             , hubungkan provider (misalnya Kiro yang gratis) lalu salin API key ke sini. Nama combo 9router juga bisa dipakai
@@ -446,17 +460,53 @@ export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onCl
                 )}
               </div>
             </div>
+            <section className="mt-7 space-y-2.5">
+              <h4 className="settings-label">Lokasi folder website</h4>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  id="s-website-root"
+                  className="field min-w-0 flex-1 font-mono text-[12.5px]"
+                  placeholder={loaded.websiteRootDefault}
+                  value={websiteRoot}
+                  onChange={(e) => setWebsiteRoot(e.target.value)}
+                  aria-label="Lokasi folder website"
+                  spellCheck={false}
+                />
+                {desktop && (
+                  <button className="btn btn-secondary" onClick={() => void chooseFolder()}>
+                    <FolderOpen size={15} /> Pilih folder
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[12px] leading-snug text-steel">
+                  Website baru dibuat di sini, satu folder per proyek. Website yang sudah ada tetap di foldernya.
+                  {!websiteRoot && " Sekarang memakai lokasi bawaan."}
+                </p>
+                {websiteRoot && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => setWebsiteRoot("")}>
+                    Kembalikan ke Documents\BWA
+                  </button>
+                )}
+              </div>
+            </section>
           </SettingsPanel>
 
           <SettingsPanel section="about" active={active}>
-            <section className="space-y-2.5">
-              <h4 className="settings-label">Build by</h4>
-              <ul className="space-y-1.5 text-[14px] text-ink">
-                {BRAND.builders.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-            </section>
+            <div className="space-y-6">
+              <section className="space-y-2.5">
+                <h4 className="settings-label">Edisi</h4>
+                <p className="text-[14px] text-ink">{BRAND.label}</p>
+              </section>
+              <section className="space-y-2.5">
+                <h4 className="settings-label">Build by</h4>
+                <ul className="space-y-1.5 text-[14px] text-ink">
+                  {BRAND.builders.map((name) => (
+                    <li key={name}>{name}</li>
+                  ))}
+                </ul>
+              </section>
+            </div>
           </SettingsPanel>
           </div>
         </div>

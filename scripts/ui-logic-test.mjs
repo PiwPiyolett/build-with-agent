@@ -1,9 +1,12 @@
 // The rules behind the screens that can be wrong without looking wrong. Pure logic, so no server is needed.
 //   node --import tsx scripts/ui-logic-test.mjs
 
+import { agentWaitView } from "../src/lib/agentWait.ts";
 import { nextGlowSpot } from "../src/lib/glow.ts";
 import { projectProgress } from "../src/lib/projectProgress.ts";
 import { parseHash } from "../src/lib/router.ts";
+import { readPickerMessage } from "../src/lib/websitePreview.ts";
+import { ACCEPT_ATTRIBUTE, checkImportFile, ideaStep, pasteAsAttachment, projectPromptFor } from "../src/lib/imports.ts";
 
 let failures = 0;
 const check = (ok, label) => {
@@ -21,6 +24,7 @@ check(parseHash("#/entah").name === "home", "alamat tidak dikenal kembali ke Hal
 
 const project = parseHash("#/p/p_123/tasks");
 check(project.name === "project" && project.id === "p_123" && project.stage === "tasks", "alamat proyek tetap bekerja");
+check(parseHash("#/p/p_123/website").stage === "website", "#/p/<id>/website membuka layar Website");
 
 // ---------- progress on a Riwayat card ----------
 
@@ -58,6 +62,61 @@ check(line(p) === "Ide:done Topologi:done PRD:done Selesai:current", "PRD sudah 
 p = projectProgress({ stage: "prd", taskStrip: strip(1, 1) });
 check(p.percent === 50, "PRD ditulis setelah task dibagi: progres task tetap terlihat");
 
+// The Website path: done once the site has a front page, and the quick path never shows a Topologi step.
+p = projectProgress({ stage: "website", taskStrip: [], website: "empty", hasTopology: true });
+check(p.percent === null && line(p) === "Ide:done Topologi:done Website:current Selesai:todo", "jalur Website, belum ada halaman");
+p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: true });
+check(line(p) === "Ide:done Topologi:done Website:done Selesai:current", "jalur Website dengan index.html: proyek selesai");
+p = projectProgress({ stage: "website", taskStrip: [], website: "empty", hasTopology: false });
+check(line(p) === "Ide:done Website:current Selesai:todo", "jalur cepat tanpa Topologi tidak menampilkan langkah Topologi");
+p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: false });
+check(line(p) === "Ide:done Website:done Selesai:current", "jalur cepat yang sudah punya halaman: selesai");
+
+// BWADesain: its own step on the Task and Website paths, and the only step of a design on its own. The PRD path
+// never gets one.
+p = projectProgress({ stage: "design", taskStrip: [], design: "solo" });
+check(p.percent === null && line(p) === "Desain:current", "desain saja: satu langkah, Desain");
+p = projectProgress({ stage: "design", taskStrip: [], design: "app", hasTopology: true });
+check(line(p) === "Ide:done Topologi:done Desain:current Task:todo Selesai:todo", "jalur Aplikasi: Desain sebelum Task");
+p = projectProgress({ stage: "tasks", taskStrip: strip(2, 2), design: "app", hasTopology: true });
+check(p.percent === 50 && line(p) === "Ide:done Topologi:done Desain:done Task:current Selesai:todo", "sesudah desain, task berjalan: Desain tetap tampil selesai");
+p = projectProgress({ stage: "design", taskStrip: [], design: "website", website: "empty", hasTopology: false });
+check(line(p) === "Ide:done Desain:current Website:todo Selesai:todo", "jalur cepat Website dengan desain: Desain sebelum Website");
+p = projectProgress({ stage: "website", taskStrip: [], design: "website", website: "built", hasTopology: true });
+check(line(p) === "Ide:done Topologi:done Desain:done Website:done Selesai:current", "website dari desain sudah punya halaman: selesai");
+p = projectProgress({ stage: "prd", taskStrip: [], design: "app" });
+check(line(p) === "Ide:done Topologi:done PRD:done Selesai:current", "jalur PRD tidak mendapat langkah Desain");
+
+// ---------- messages from the website preview ----------
+
+const PREVIEW = "http://p-ab12.localhost:51457/";
+const FROM = "http://p-ab12.localhost:51457";
+const select = {
+  type: "bwa:select",
+  file: "index.html",
+  index: 8,
+  editable: true,
+  selector: "body > header > h1",
+  tag: "h1",
+  html: "<h1>Toko</h1>",
+  text: "Toko",
+  rect: { x: 0, y: 0, width: 10, height: 10 },
+};
+check(readPickerMessage(FROM, select, PREVIEW)?.type === "bwa:select", "pesan dari pratinjau proyek ini diterima");
+check(readPickerMessage("http://p-cd34.localhost:51457", select, PREVIEW) === null, "pesan dari pratinjau proyek lain ditolak");
+check(readPickerMessage("http://127.0.0.1:3900", select, PREVIEW) === null, "pesan dari alamat lain ditolak");
+check(readPickerMessage(FROM, select, null) === null, "tanpa pratinjau, tidak ada pesan yang diterima");
+check(readPickerMessage(FROM, { ...select, type: "bwa:hapus-semua" }, PREVIEW) === null, "jenis pesan yang tidak dikenal ditolak");
+check(readPickerMessage(FROM, "bwa:select", PREVIEW) === null, "pesan yang bukan objek ditolak");
+const edit = { type: "bwa:edit-text", file: "index.html", index: 8, before: "Toko", text: "Toko Kue" };
+check(readPickerMessage(FROM, edit, PREVIEW)?.type === "bwa:edit-text", "edit teks yang lengkap diterima");
+check(readPickerMessage(FROM, { ...edit, index: "8" }, PREVIEW) === null, "edit teks dengan nomor elemen yang bukan angka ditolak");
+check(readPickerMessage(FROM, { ...edit, text: 5 }, PREVIEW) === null, "edit teks tanpa teks ditolak");
+check(
+  readPickerMessage(FROM, { type: "bwa:edit-refused", file: "index.html", index: null, reason: "made-by-script" }, PREVIEW)?.type === "bwa:edit-refused",
+  "penolakan edit untuk elemen buatan JavaScript diterima",
+);
+
 // ---------- where the moving red glow goes next ----------
 
 // A "random" that hands out chosen numbers: 0 is the far left or top of the range, 0.5 is the middle of the screen.
@@ -88,6 +147,61 @@ check(near(spot.x, 99.6), "jarak dihitung dalam piksel: geser 150px menurun masi
 
 spot = nextGlowSpot([{ x: 50, y: 50 }], { width: 1000, height: 1000 }, sequence(0.5, 0.5));
 check(near(spot.x, 50), "tidak ada titik yang cukup jauh: tetap bergerak, tidak macet");
+
+// ---------- importing PRDs and briefs: what the Idea screen does by itself ----------
+
+const doc = { id: "r_1", name: "PRD.docx", kind: "text" };
+const pic = { id: "r_2", name: "gaya.png", kind: "image" };
+const assessment = (chosen) => ({ checklist: [], start: "topology", reason: "", at: "2026-11-18T00:00:00.000Z", chosen });
+const projectWith = (fields) => ({ idea: null, brief: null, references: [], assessment: null, ...fields });
+
+check(ideaStep(projectWith({})) === "explore", "Ide tanpa acuan: mengembangkan idenya seperti biasa");
+check(ideaStep(projectWith({ references: [doc, pic] })) === "assess", "Ide dengan dokumen yang belum dinilai: menilai dokumennya dulu, bukan menjelajah");
+check(ideaStep(projectWith({ references: [pic] })) === "explore", "Ide dengan gambar saja: tidak ada yang bisa dinilai, jadi menjelajah seperti biasa");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment(null) })) === "choose", "dokumen sudah dinilai, titik mulai belum dipilih: menampilkan dialog daftar periksa");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment("idea") })) === "explore", "titik mulai Ide dipilih: menjelajah dengan dokumen sebagai acuan");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment("topology"), brief: { name: "Kue" } })) === "brief", "brief dari dokumen sudah ada, ide belum: menampilkan brief dan langkah Petakan fitur");
+check(ideaStep(projectWith({ references: [doc], assessment: assessment(null), idea: { title: "x" } })) === "ideas", "ide sudah dijelajah: pilihan biasa, penilaian tidak mengganggu");
+check(ideaStep(projectWith({ idea: { title: "x" }, brief: { name: "Kue" } })) === "ideas", "proyek biasa dengan ide dan brief: pilihan biasa");
+
+// ---------- importing: which files can be sent, what a paste becomes, the project's name ----------
+
+const MB = 1024 * 1024;
+check(checkImportFile({ name: "PRD Toko Kue.docx", size: 300_000 }) === null, "berkas .docx kecil boleh dikirim");
+check(checkImportFile({ name: "FOTO.JPEG", size: 2 * MB }) === null, "berkas .JPEG (huruf besar, nama lain .jpg) boleh dikirim");
+const exeError = checkImportFile({ name: "setup.exe", size: 1000 });
+check(!!exeError && exeError.includes("setup.exe") && exeError.includes(".docx"), "berkas .exe ditolak sebelum dikirim, dengan daftar jenis yang diterima");
+const bigError = checkImportFile({ name: "laporan.pdf", size: 20 * MB + 1 });
+check(!!bigError && bigError.includes("laporan.pdf") && bigError.includes("20 MB"), "berkas lebih dari 20 MB ditolak sebelum dikirim");
+check(checkImportFile({ name: "pas.pdf", size: 20 * MB }) === null, "berkas tepat 20 MB masih boleh");
+check(checkImportFile({ name: "lewat.pdf", size: 20 * MB + 10 })?.includes("20,1 MB"), "berkas sedikit di atas 20 MB disebut 20,1 MB, bukan 20,0 MB");
+check(ACCEPT_ATTRIBUTE.includes(".docx") && ACCEPT_ATTRIBUTE.includes(".png") && !ACCEPT_ATTRIBUTE.includes(".exe"), "jendela pilih berkas hanya menawarkan jenis yang diterima");
+
+check(pasteAsAttachment("Aplikasi kas kelas", []) === null, "tempelan pendek tetap menjadi teks ide");
+check(pasteAsAttachment("a".repeat(1000), []) === null, "tempelan tepat 1.000 huruf tetap menjadi teks ide");
+const pasted = pasteAsAttachment(`Brief: ${"b".repeat(1000)}`, []);
+check(pasted?.name === "Teks tempelan.txt" && pasted.text.startsWith("Brief: "), "tempelan lebih dari 1.000 huruf menjadi lampiran Teks tempelan.txt");
+check(pasteAsAttachment("c".repeat(1500), ["Teks tempelan.txt"])?.name === "Teks tempelan (2).txt", "tempelan panjang kedua mendapat nama yang belum dipakai");
+
+check(projectPromptFor("  aplikasi kas kelas  ", [{ name: "PRD.docx" }]) === "aplikasi kas kelas", "nama proyek dari ide yang diketik, kalau ada");
+check(projectPromptFor("", [{ name: "PRD Toko Kue.docx" }, { name: "gaya.png" }]) === "PRD Toko Kue", "tanpa ide yang diketik: nama proyek dari berkas pertama, tanpa ekstensi");
+check(projectPromptFor(" ", []) === "", "tanpa ide dan tanpa berkas: kosong, jadi tombol mulai tetap mati");
+
+// ---------- the agent overlay: what it says while waiting, and when it offers to connect an assistant ----------
+
+const wait = (over) => agentWaitView({ mcp: true, standby: true, failed: false, waitedLong: false, received: false, ...over });
+let w = wait({ standby: false });
+check(w.title === "Menunggu asisten AI" && w.offerConnect, "tanpa asisten siaga: langsung bilang menunggu asisten, bukan agent sedang bekerja");
+check(/belum terhubung/.test(w.note ?? "") && /\/bwa/.test(w.note ?? "") && !/1 sampai 3 menit/.test(w.note ?? ""), "tanpa asisten siaga: cara menghubungkan, tanpa janji 1 sampai 3 menit");
+w = wait({});
+check(w.title === "Agent sedang bekerja" && !w.offerConnect && w.note === null, "asisten siaga, baru mulai: tanpa catatan dan tanpa tombol hubungkan");
+check(/1 sampai 3 menit/.test(wait({ waitedLong: true }).note ?? ""), "asisten siaga, lama belum ada jawaban: catatan 1 sampai 3 menit");
+check(wait({ waitedLong: true, received: true }).note === null, "jawaban sudah mengalir: catatan tunggu hilang");
+w = wait({ failed: true, standby: false });
+check(w.title === "Agent berhenti" && w.offerConnect, "berhenti karena tidak ada asisten: ada tombol Hubungkan asisten AI");
+check(!wait({ failed: true }).offerConnect, "berhenti padahal asisten siaga (misalnya timeout): tanpa tombol hubungkan");
+w = agentWaitView({ mcp: false, standby: false, failed: false, waitedLong: true, received: false });
+check(w.title === "Agent sedang bekerja" && !w.offerConnect && /30 sampai 90 detik/.test(w.note ?? ""), "mode 9router tidak pernah menawarkan menghubungkan asisten");
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);

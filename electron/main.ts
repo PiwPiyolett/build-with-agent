@@ -36,6 +36,134 @@ const dataDir = path.join(userData, "data");
 const prefsFile = path.join(userData, "desktop.json");
 
 let win: BrowserWindow | null = null;
+
+interface CaptureOptions {
+  scale?: number;
+  maxWidth?: number | null;
+  layout?: boolean;
+  pdf?: boolean;
+}
+interface Captured {
+  png: Uint8Array;
+  width: number;
+  height: number;
+  boxes: Record<string, { width: number; height: number }>;
+  layout?: { boxes: Record<string, { x: number; y: number; width: number; height: number }>; lines: Record<string, { text: string; x: number; y: number }[]> };
+  pdf?: Uint8Array;
+}
+/** The AI's picture stays small: wide screens are scaled down to this width. */
+const SHOT_WIDTH = 1600;
+
+/**
+ * Runs in the hidden page: every layer's box from the screen's top left, and each text layer's lines as drawn (the
+ * letters grouped by the line they fall on, with the baseline from the font's own ascent), for SVG export.
+ */
+const MEASURE_LAYOUT = `(() => {
+  const root = document.querySelector("[data-node]");
+  const origin = root.getBoundingClientRect();
+  const boxes = {};
+  const lines = {};
+  const ctx = document.createElement("canvas").getContext("2d");
+  for (const el of document.querySelectorAll("[data-node]")) {
+    if (getComputedStyle(el).display === "none") continue;
+    const r = el.getBoundingClientRect();
+    boxes[el.dataset.node] = { x: r.left - origin.left, y: r.top - origin.top, width: r.width, height: r.height };
+    const text = el.firstChild;
+    if (el.children.length || !text || text.nodeType !== 3) continue;
+    ctx.font = getComputedStyle(el).font;
+    const ascent = ctx.measureText(text.data).fontBoundingBoxAscent;
+    const range = document.createRange();
+    const out = [];
+    let line = null;
+    for (let i = 0; i < text.data.length; i++) {
+      const ch = text.data[i];
+      if (ch === "\\n") { line = null; continue; }
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const rc = range.getClientRects()[0];
+      if (!rc) continue;
+      if (!line || Math.abs(rc.top - line.top) > rc.height / 2) {
+        line = { top: rc.top, x: rc.left - origin.left, text: "" };
+        out.push(line);
+      }
+      line.text += ch;
+    }
+    lines[el.dataset.node] = out
+      .map((l) => ({ text: l.text.replace(/\\s+$/, ""), x: Math.round(l.x * 100) / 100, y: Math.round((l.top - origin.top + ascent) * 100) / 100 }))
+      .filter((l) => l.text);
+  }
+  return { boxes, lines };
+})()`;
+
+/**
+ * One design screen, as HTML made from the design (shared/design/html.ts), drawn in a hidden off-screen window and
+ * photographed; every layer's laid-out size comes back too, for Audit desain. Pictures load from BWA's own server.
+ * Export asks for more: a sharper picture (scale 2, through the page zoom), the full layout for SVG, or a PDF page.
+ */
+/**
+ * The whole page as a picture, `scale` pixels per CSS pixel, through Chromium's own screenshot: unlike photographing
+ * the window, it is not cut at the height of the computer's screen (Windows keeps windows within it).
+ */
+async function photograph(shot: BrowserWindow, size: { width: number; height: number }, scale: number): Promise<Electron.NativeImage> {
+  const dbg = shot.webContents.debugger;
+  try {
+    dbg.attach("1.3");
+    const { data } = (await dbg.sendCommand("Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: size.width, height: size.height, scale },
+    })) as { data: string };
+    const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    if (!image.isEmpty()) return image;
+  } catch (err) {
+    console.warn("[bwa] tangkapan lewat DevTools gagal, memotret jendelanya:", err);
+  } finally {
+    if (dbg.isAttached()) dbg.detach();
+  }
+  let image = await shot.webContents.capturePage({ x: 0, y: 0, width: size.width, height: size.height });
+  if (image.isEmpty()) {
+    // An off-screen window may have nothing to hand over yet: take its next painted frame instead.
+    const painted = new Promise<Electron.NativeImage>((resolve) => shot.webContents.once("paint", (_event, _dirty, frame) => resolve(frame)));
+    shot.webContents.invalidate();
+    image = await painted;
+  }
+  return scale === 1 ? image : image.resize({ width: Math.round(image.getSize().width * scale), quality: "best" });
+}
+
+async function captureScreen(html: string, size: { width: number; height: number }, opts: CaptureOptions = {}): Promise<Captured> {
+  const scale = opts.scale === 2 ? 2 : 1;
+  const shot = new BrowserWindow({
+    show: false,
+    width: size.width,
+    height: size.height,
+    useContentSize: true,
+    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await shot.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`, { baseURLForDataURL: `http://${HOST}:${PORT}/` });
+    // Fonts and two frames, so the layout has settled before it is measured and photographed.
+    await shot.webContents.executeJavaScript("document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))");
+    const boxes = (await shot.webContents.executeJavaScript(
+      "Object.fromEntries([...document.querySelectorAll('[data-node]')].map((el) => { const r = el.getBoundingClientRect(); return [el.dataset.node, { width: Math.round(r.width * 100) / 100, height: Math.round(r.height * 100) / 100 }]; }))",
+    )) as Captured["boxes"];
+    const layout = opts.layout ? ((await shot.webContents.executeJavaScript(MEASURE_LAYOUT)) as Captured["layout"]) : undefined;
+    let image = await photograph(shot, size, scale);
+    const maxWidth = opts.maxWidth === undefined ? SHOT_WIDTH : opts.maxWidth;
+    if (maxWidth && image.getSize().width > maxWidth) image = image.resize({ width: maxWidth, quality: "good" });
+    let pdf: Uint8Array | undefined;
+    if (opts.pdf) {
+      // One page exactly the screen's size: CSS sets the page, and the page is cut at the screen's bottom edge.
+      await shot.webContents.executeJavaScript(
+        `(() => { const s = document.createElement("style"); s.textContent = "@page { size: ${size.width}px ${size.height}px; margin: 0 } html, body { width: ${size.width}px; height: ${size.height}px; overflow: hidden }"; document.head.appendChild(s); })()`,
+      );
+      pdf = new Uint8Array(await shot.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } }));
+    }
+    const { width, height } = image.getSize();
+    return { png: image.toPNG(), width, height, boxes, ...(layout ? { layout } : {}), ...(pdf ? { pdf } : {}) };
+  } finally {
+    shot.destroy();
+  }
+}
 let tray: Tray | null = null;
 let appUrl = `http://${HOST}:${PORT}/`;
 let quitting = false;
@@ -133,6 +261,9 @@ async function startBackend(): Promise<boolean> {
   process.env.BWA_BRIDGE_DIR = path.join(unpackedRoot, "dist-electron", "bridge");
   process.env.BWA_BRIDGE_COMMAND = process.execPath;
   process.env.BWA_DIST_DIR = path.join(appRoot, "dist");
+  // Website folders go in Documents\BWA. Windows often moves Documents into OneDrive, which only Electron knows.
+  // A test run of the desktop app (with BWA_USER_DATA and BWA_PORT) sets its own folder, so it never writes there.
+  process.env.BWA_DOCUMENTS_DIR = process.env.BWA_DOCUMENTS_DIR || app.getPath("documents");
   process.env.PORT = String(PORT);
   process.env.HOST = HOST;
 
@@ -143,10 +274,29 @@ async function startBackend(): Promise<boolean> {
   }
 
   const server = (await import(pathToFileURL(path.join(here, "server.mjs")).href)) as {
-    startServer: (opts: { port: number; host: string }) => Promise<{ url: string; close: () => Promise<void> }>;
+    startServer: (opts: {
+      port: number;
+      host: string;
+      openPath: (folder: string) => Promise<unknown>;
+      pickFolder: () => Promise<string | null>;
+      capture: (html: string, size: { width: number; height: number }, opts?: CaptureOptions) => Promise<Captured>;
+    }) => Promise<{ url: string; close: () => Promise<void> }>;
   };
   try {
-    const running = await server.startServer({ port: PORT, host: HOST });
+    const running = await server.startServer({
+      port: PORT,
+      host: HOST,
+      // Buka folder on the Website screen: Electron's own way of showing a folder in Explorer or Finder.
+      openPath: (folder) => shell.openPath(folder),
+      // Settings > Lanjutan > Pilih folder: the system's folder dialog, on top of BWA's window.
+      pickFolder: async () => {
+        const options: Electron.OpenDialogOptions = { title: "Pilih lokasi folder website", properties: ["openDirectory", "createDirectory"] };
+        const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
+      // design_screenshot: a design screen photographed in a hidden window, so the AI can see what it made.
+      capture: (html, size, opts) => captureScreen(html, size, opts),
+    });
     stopServer = running.close;
     return true;
   } catch (err) {

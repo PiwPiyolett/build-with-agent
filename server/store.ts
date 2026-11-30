@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EventEmitter } from "node:events";
-import type { Project, ProjectSummary, TaskCounts } from "../shared/types.ts";
+import type { Project, ProjectSummary, TaskCounts, WebsiteState } from "../shared/types.ts";
 import { HttpError, newId, nowIso } from "./util.ts";
 
 export const ROOT_DIR = path.resolve(import.meta.dirname, "..");
@@ -36,9 +36,16 @@ function withDefaults(raw: Partial<Project> & { id: string }): Project {
     phases: [],
     tasks: [],
     prd: null,
+    references: [],
+    assessment: null,
+    design: null,
     activity: [],
     ...raw,
     selections: { directionId: null, choices: {}, notes: "", ...(raw.selections ?? {}) },
+    // Websites saved before a field existed get its empty value, so the rest of the code never meets undefined.
+    website: raw.website
+      ? { versions: [], lastChangeAt: null, lastChangeBy: null, lastJob: null, revisions: [], credits: [], ...(raw.website as Partial<WebsiteState> & { folder: string; createdAt: string }) }
+      : null,
   };
 }
 
@@ -147,5 +154,8 @@ export function summarize(project: Project): ProjectSummary {
     updatedAt: project.updatedAt,
     taskCounts: countTasks(project),
     taskStrip: ordered.map((t) => t.status),
+    website: !project.website ? "none" : fs.existsSync(path.join(project.website.folder, "index.html")) ? "built" : "empty",
+    hasTopology: !!project.topology,
+    design: project.design?.kind ?? "none",
   };
 }

@@ -44,7 +44,16 @@ await build({
   define: { __BWA_SOURCE_DIR__: JSON.stringify(process.env.BWA_EMBED_SOURCE_DIR === "1" ? root : "") },
 });
 
-for (const file of ["server.mjs", "main.mjs", "bridge/mcp-server.mjs", "bridge/cli.mjs"]) {
+// The website preview's picker runs in the page, not in Node, so it is copied as is. server/website/preview.ts
+// looks for it next to server.mjs.
+fs.mkdirSync(path.join(out, "website"), { recursive: true });
+fs.copyFileSync(path.join(root, "src/website/picker.js"), path.join(out, "website", "picker.js"));
+
+// The website's design references (ui-ux-pro-max data, MIT) and their license, read at runtime by
+// server/website/design.ts, which looks next to server.mjs first.
+fs.cpSync(path.join(root, "third_party"), path.join(out, "third_party"), { recursive: true });
+
+for (const file of ["server.mjs", "main.mjs", "bridge/mcp-server.mjs", "bridge/cli.mjs", "website/picker.js"]) {
   const size = fs.statSync(path.join(out, file)).size;
   console.log(`  dist-electron/${file.padEnd(22)} ${(size / 1024).toFixed(0).padStart(6)} KB`);
 }

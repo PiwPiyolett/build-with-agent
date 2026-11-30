@@ -97,7 +97,8 @@ export function TopBar({ left, center }: { left?: ReactNode; center?: ReactNode 
   const detail = status?.error ? [status.error, status.hint].filter(Boolean).join("\n") : text;
   return (
     <header className="topbar">
-      <div className="min-w-0 justify-self-start">{left ?? <BrandPill />}</div>
+      {/* max-w-full caps the slot at its grid column, so a long project name truncates instead of running under the steps. */}
+      <div className="min-w-0 max-w-full justify-self-start">{left ?? <BrandPill />}</div>
       {center ?? <PageCapsule />}
       <div className="flex min-w-0 items-center gap-2 justify-self-end">
         <button

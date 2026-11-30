@@ -1,5 +1,7 @@
+import { Cable } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../App";
+import { agentWaitView } from "../lib/agentWait";
 import { AgentError, runAgent } from "../lib/api";
 import { AGENTS, cx, elapsed, nf } from "../lib/format";
 import { ErrorNote, Led } from "./ui";
@@ -103,23 +105,35 @@ export type AgentRunner = ReturnType<typeof useAgentRun>;
 
 export function AgentRunOverlay({ runner }: { runner: AgentRunner }) {
   const { state } = runner;
-  const mcp = useApp().status?.provider === "mcp";
+  const { status, openGuide, refreshStatus } = useApp();
+  const mcp = status?.provider === "mcp";
   const [, tick] = useState(0);
   useEffect(() => {
     if (!state || state.error) return;
     const t = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, [state]);
+  // Ask again when a run starts, so "is an assistant there?" is not up to 15 seconds old.
+  const startedAt = state?.startedAt;
+  useEffect(() => {
+    if (startedAt) refreshStatus();
+  }, [startedAt, refreshStatus]);
   if (!state) return null;
 
   const running = state.steps.find((s) => s.status === "running");
-  const waitedLong = Date.now() - state.stepStartedAt > 25_000;
+  const view = agentWaitView({
+    mcp,
+    standby: !!status?.reachable,
+    failed: !!state.error,
+    waitedLong: !!running && Date.now() - state.stepStartedAt > 25_000,
+    received: state.chars > 0,
+  });
 
   return (
     <div className="modal-backdrop fixed inset-0 z-40 grid place-items-center bg-paper/75 p-4 backdrop-blur-[2px]">
       <div className="modal-panel card w-full max-w-[460px] p-5 shadow-2xl" role="status" aria-live="polite">
         <div className="flex items-center justify-between">
-          <span className="eyebrow">{state.error ? "Agent berhenti" : "Agent sedang bekerja"}</span>
+          <span className="eyebrow">{view.title}</span>
           <span className="mono text-[11px] text-steel">{elapsed(Date.now() - state.startedAt)}</span>
         </div>
 
@@ -157,17 +171,11 @@ export function AgentRunOverlay({ runner }: { runner: AgentRunner }) {
                     ? "menunggu jawaban asisten AI…"
                     : "menunggu respons pertama dari model…"}
             </div>
-            {running && waitedLong && state.chars === 0 && (
-              <p className="mt-2 text-[12.5px] text-steel">
-                {mcp
-                  ? "Asisten AI mengirim jawaban sekaligus setelah selesai berpikir. Biasanya 1 sampai 3 menit. Kamu bisa melihat prosesnya di percakapan Claude atau Codex."
-                  : "Beberapa provider baru mengirim jawaban setelah selesai menulis. Biasanya 30 sampai 90 detik."}
-              </p>
-            )}
+            {view.note && <p className="mt-2 text-[12.5px] text-steel">{view.note}</p>}
             {state.log.length > 0 && (
               <ul className="mono mt-3 space-y-1 border-t border-rule-2 pt-3 text-[11px] text-ink-2">
                 {state.log.slice(-3).map((line, i) => (
-                  <li key={i} className="truncate">
+                  <li key={i} className="break-words">
                     › {line}
                   </li>
                 ))}
@@ -182,20 +190,32 @@ export function AgentRunOverlay({ runner }: { runner: AgentRunner }) {
           </div>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           {state.error ? (
             <>
               <button className="btn btn-secondary" onClick={runner.dismiss}>
                 Tutup
               </button>
+              {view.offerConnect && (
+                <button className="btn btn-secondary" onClick={openGuide}>
+                  <Cable size={16} /> Hubungkan asisten AI
+                </button>
+              )}
               <button className="btn btn-primary" onClick={runner.retry}>
                 Coba lagi
               </button>
             </>
           ) : (
-            <button className="btn btn-secondary" onClick={runner.cancel}>
-              Batalkan
-            </button>
+            <>
+              <button className="btn btn-secondary" onClick={runner.cancel}>
+                Batalkan
+              </button>
+              {view.offerConnect && (
+                <button className="btn btn-primary" onClick={openGuide}>
+                  <Cable size={16} /> Hubungkan asisten AI
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

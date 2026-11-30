@@ -5,6 +5,7 @@
 
 import type { Brief, Priority, Project, TopoNode, Topology } from "../../shared/types.ts";
 import { chatJson, type JsonChatOptions } from "../llm.ts";
+import { referencesFor } from "../references/context.ts";
 import { brainLabel } from "../settings.ts";
 import { asArray, isRecord, pick, str, strList } from "../util.ts";
 import { briefToText, describeSelections } from "./idea.ts";
@@ -545,7 +546,9 @@ function promptContext(project: Project): string {
 }
 
 export async function writePrd(project: Project, run: RunOpts): Promise<{ markdown: string; model: string }> {
-  const user = promptContext(project);
+  // Once, before both parts start, so a missing summary is made once and not by each part.
+  const refs = await referencesFor(project, "tasks", run);
+  const user = [promptContext(project), refs.text].filter(Boolean).join("\n\n");
   const local = new AbortController();
   const signal = run.signal ? AbortSignal.any([run.signal, local.signal]) : local.signal;
   const progress = { a: 0, b: 0, ra: 0, rb: 0 };
@@ -558,6 +561,7 @@ export async function writePrd(project: Project, run: RunOpts): Promise<{ markdo
       temperature,
       timeoutSec: 600,
       signal,
+      ...refs.chat,
       onStatus: run.onStatus,
       onProgress: (p) => {
         progress[key] = p.chars;

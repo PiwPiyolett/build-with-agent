@@ -20,6 +20,9 @@ Done when the `bwa` tools answer and BWA is reachable. Call the `list_projects` 
 
 1. Tell the user in one line that you are ready and they can continue in the BWA app. Remind them to keep this conversation open while they work, and to close it when they finish so their plan's usage is not spent on waiting.
 2. Run the loop from the bwa server instructions: call `wait_for_brain_job`, answer each job exactly as its SYSTEM section asks, send it with `submit_brain_result`, and call `wait_for_brain_job` again with no chat between calls.
+   - A job whose INPUT lists the user's reference documents may read them with `get_reference_doc` and `get_reference_image` (that project's id).
+   - A website job (titled "Pembuat Website") is the one job that writes files: only with the `website_*` tools (plus the two reference tools) and that job's project_id, never your own file tools or commands. Submit a short summary when the site is done.
+   - A design job (titled "Perancang Desain") works in that project's BWADesain design only with the `design_*` tools (plus the two reference tools) and that job's project_id, never your own file tools or commands. Submit a short summary when it is done.
 
 Done when a **BWA handover** arrives (follow it: it makes you this project's coding agent) or the user stops you.
 
@@ -29,3 +32,4 @@ Done when a **BWA handover** arrives (follow it: it makes you this project's cod
 2. Call `get_project_context` once. If this folder clearly belongs to a different project, ask which folder to use before writing code.
 3. Summarise for the user: progress, any task still in progress under your name (`get_next_task` resumes it first), and the next ready task. Ask whether to start.
 4. Once they agree, follow the context's working agreement with that `project_id` and keep going until no task is left or the user steers you elsewhere.
+5. A task that lists design screens: read each one with `get_design_screen` before building it, and make it match.

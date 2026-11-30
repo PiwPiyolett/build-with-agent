@@ -9,7 +9,7 @@ const MAX = 112;
 const TRIES = 12;
 
 /**
- * Picks where a glow drifts next: a random spot well away from the others, so the red spreads over the window and
+ * Picks where a glow drifts next: a random spot well away from the others, so the colour spreads over the window and
  * never piles up behind the text. The gap is measured in pixels, because a percentage is much longer across a wide
  * window than down it. If no clear spot turns up it takes the last one tried, since moving matters more than the gap.
  */

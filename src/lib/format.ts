@@ -86,7 +86,12 @@ export function headingSlug(text: string) {
 }
 
 export function downloadText(fileName: string, text: string, type = "text/markdown;charset=utf-8") {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+  downloadBlob(fileName, new Blob([text], { type }));
+}
+
+/** Saves a file the page already holds. In the desktop app Electron asks where to save it. */
+export function downloadBlob(fileName: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = fileName;
@@ -94,6 +99,22 @@ export function downloadText(fileName: string, text: string, type = "text/markdo
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A file's bytes (or a Blob's) as base64, for BWA's JSON-only API. */
+export function toBase64(file: Blob & { name?: string }): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error(`${file.name ?? "Berkas"} tidak bisa dibaca.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** "1,5 MB" or "320 KB", the way Indonesian writes sizes. */
+export function sizeLabel(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 export function randomId(prefix: string) {

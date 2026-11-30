@@ -163,6 +163,21 @@ export interface ChatOptions {
   signal?: AbortSignal;
   onProgress?: (p: { chars: number; reasoningChars: number }) => void;
   onStatus?: (message: string) => void;
+  /**
+   * A website job (MCP brain only): the assistant writes this project's website through the website_* tools and
+   * answers with a short summary, instead of answering from the text alone.
+   */
+  website?: { projectId: string };
+  /**
+   * A design job (MCP brain only): the assistant works in this project's BWADesain design through the design_* tools
+   * and answers with a short summary.
+   */
+  design?: { projectId: string };
+  /**
+   * Set when INPUT lists this project's reference documents (MCP brain only): the assistant may read them with
+   * get_reference_doc and get_reference_image, and no other tool.
+   */
+  references?: { projectId: string };
 }
 
 export interface ChatResult {

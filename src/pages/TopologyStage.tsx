@@ -95,6 +95,23 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [allDeps, setAllDeps] = useState(() => topoDirection(project.topology) !== "LR");
 
+  // Imported with "Langsung pilih jalur": the brief and the map came from the documents, so offer the choice of path
+  // straight away. Once per browser session, and only while no path has been taken, so editing the map in peace
+  // afterwards is not interrupted.
+  useEffect(() => {
+    const noPathYet = project.tasks.length === 0 && !project.prd && !project.website;
+    if (project.assessment?.chosen !== "path" || !noPathYet) return;
+    const key = `bwa:path-offered:${project.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      /* storage blocked: offer it anyway */
+    }
+    setChoiceOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const projectRef = useRef(project);
   projectRef.current = project;
   const latest = useRef(topo);
@@ -458,6 +475,34 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
     navigate(projectHref(project.id, stage));
   };
 
+  /** The Website path: BWA makes the folder the first time (Documents\BWA\<name>), then opens the Website screen. */
+  const openWebsite = async () => {
+    await saveNow();
+    try {
+      const firstTime = !project.website;
+      const view = await api.openWebsitePath(project.id);
+      setProject({ ...project, website: view.website, stage: "website" });
+      setChoiceOpen(false);
+      if (firstTime && view.website) toast(`Folder website dibuat: ${view.website.folder}`, "success");
+      navigate(projectHref(project.id, "website"));
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
+  /** Desain dulu: the design is made the first time (for the Website path inside the website folder), then opened. */
+  const openDesign = async (kind: "app" | "website") => {
+    await saveNow();
+    try {
+      if (!project.design) await api.createDesign(project.id, kind);
+      setProject(await api.project(project.id));
+      setChoiceOpen(false);
+      navigate(projectHref(project.id, "design"));
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
   const saveBrief = async (brief: Brief) => {
     const updated = await api.patchProject(project.id, { brief });
     setProject(updated);
@@ -616,6 +661,8 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
         onOpenTasks={() => void openStage("tasks")}
         onWritePrd={writePrd}
         onOpenPrd={() => void openStage("prd")}
+        onOpenWebsite={() => void openWebsite()}
+        onDesign={(kind) => void openDesign(kind)}
       />
     </div>
   );

@@ -1,13 +1,21 @@
+import type { Command } from "../../shared/design/commands";
 import type {
   AgentConnection,
+  DesignKind,
+  DesignView,
   AgentEvent,
   BrainWorker,
   PrdDoc,
   Project,
   ProjectSummary,
   PublicSettings,
+  ReferenceDoc,
   RouterStatus,
   Topology,
+  WebsiteElement,
+  WebsiteFile,
+  WebsiteVersion,
+  WebsiteView,
 } from "../../shared/types";
 
 /** Identifies this browser tab, so live updates caused by our own requests can be ignored. */
@@ -16,10 +24,13 @@ export const CLIENT_ID = `ui_${Math.random().toString(36).slice(2, 10)}`;
 export class ApiError extends Error {
   status: number;
   hint?: string;
-  constructor(message: string, status: number, hint?: string) {
+  /** the whole JSON answer, for fields some refusals carry (e.g. code "name-taken" with the reference that has it) */
+  data?: Record<string, unknown>;
+  constructor(message: string, status: number, hint?: string, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.hint = hint;
+    this.data = data;
   }
 }
 
@@ -41,7 +52,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     data = { error: text.slice(0, 200) };
   }
-  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data?.hint);
+  if (!res.ok) throw new ApiError(data?.error || `HTTP ${res.status}`, res.status, data?.hint, data ?? undefined);
   return data as T;
 }
 
@@ -108,6 +119,8 @@ export interface SettingsPatch {
   temperature?: number;
   maxTokens?: number;
   timeoutSec?: number;
+  /** where new website folders go; "" = Documents\BWA */
+  websiteRoot?: string;
 }
 
 export const api = {
@@ -124,6 +137,8 @@ export const api = {
   routerStatus: () => request<RouterStatus>("GET", "/llm/status"),
   bridge: () => request<BridgeInfo>("GET", "/bridge"),
   start9router: () => request<{ ok: true }>("POST", "/system/start-9router"),
+  /** Desktop only: Windows' own folder dialog; folder is null when the user cancels. */
+  pickFolder: () => request<{ folder: string | null }>("POST", "/system/pick-folder"),
 
   projects: () => request<ProjectSummary[]>("GET", "/projects"),
   createProject: (prompt: string) => request<Project>("POST", "/projects", { prompt }),
@@ -138,7 +153,68 @@ export const api = {
   deleteTask: (id: string, taskId: string) => request<Project>("DELETE", `/projects/${id}/tasks/${taskId}`),
   savePrd: (id: string, markdown: string) =>
     request<{ prd: PrdDoc; updatedAt: string }>("PUT", `/projects/${id}/prd`, { markdown }),
+
+  website: (id: string) => request<WebsiteView>("GET", `/projects/${id}/website`),
+  /** Makes the website folder the first time and moves the project to the Website stage. */
+  openWebsitePath: (id: string) => request<WebsiteView>("POST", `/projects/${id}/website`),
+  undoWebsite: (id: string) => request<WebsiteView & { undone: WebsiteVersion }>("POST", `/projects/${id}/website/undo`),
+  restoreWebsiteVersion: (id: string, n: number) =>
+    request<WebsiteView & { saved: WebsiteVersion }>("POST", `/projects/${id}/website/versions/${n}/restore`),
+  editWebsiteText: (id: string, body: { file: string; index: number; before: string; text: string }) =>
+    request<WebsiteView>("POST", `/projects/${id}/website/edit-text`, body),
+  openWebsiteFolder: (id: string) => request<{ ok: true }>("POST", `/projects/${id}/website/open-folder`),
+  /** Tambah ke daftar: waits for Kirim semua */
+  addWebsiteRevision: (id: string, body: { request: string; element: WebsiteElement | null }) =>
+    request<WebsiteView>("POST", `/projects/${id}/website/revisions`, body),
+  removeWebsiteRevision: (id: string, revisionId: string) =>
+    request<WebsiteView>("DELETE", `/projects/${id}/website/revisions/${revisionId}`),
+  /** A picture dropped on the Website screen, as base64: BWA's API only takes JSON. */
+  uploadWebsiteAsset: (id: string, body: { name: string; data: string }) =>
+    request<WebsiteView & { file: WebsiteFile }>("POST", `/projects/${id}/website/assets`, body),
+
+  // ---------- BWADesain ----------
+  design: (id: string) => request<DesignView>("GET", `/projects/${id}/design`),
+  createDesign: (id: string, kind: DesignKind) => request<DesignView>("POST", `/projects/${id}/design`, { kind }),
+  /** Mulai dari desain: a new project that is only a design */
+  startDesign: (name: string) => request<Project>("POST", "/designs", { name }),
+  /** Buka .bwadesain: the file as base64, opened as a new design project */
+  importDesign: (body: { name: string; data: string }) => request<Project>("POST", "/designs/import", body),
+  /** one request is one Ctrl+Z step */
+  designCommands: (id: string, commands: Command[]) => request<DesignView>("POST", `/projects/${id}/design/commands`, { commands }),
+  designUndo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/undo`),
+  designRedo: (id: string) => request<DesignView>("POST", `/projects/${id}/design/redo`),
+  addDesignImage: (id: string, body: { name: string; data: string }) => request<{ src: string }>("POST", `/projects/${id}/design/images`, body),
+  restoreDesign: (id: string, n: number) => request<DesignView>("POST", `/projects/${id}/design/versions/${n}/restore`),
+  approveDesignSystem: (id: string) => request<Project>("POST", `/projects/${id}/design/system/approve`),
+  addDesignRevision: (id: string, body: { request: string; selection: string[] }) => request<Project>("POST", `/projects/${id}/design/revisions`, body),
+  removeDesignRevision: (id: string, revisionId: string) => request<Project>("DELETE", `/projects/${id}/design/revisions/${revisionId}`),
+
+  // ---------- reference documents (imported PRDs, briefs and pictures) ----------
+  /** One file as base64. A taken name is refused (409, data.code "name-taken") unless conflict says what to do. */
+  addReference: (id: string, body: { name: string; data: string; conflict?: "replace" | "keep" }) =>
+    request<ReferenceDoc>("POST", `/projects/${id}/references`, body),
+  setReferenceCaption: (id: string, refId: string, caption: string) =>
+    request<ReferenceDoc>("PATCH", `/projects/${id}/references/${refId}`, { caption }),
+  removeReference: (id: string, refId: string) => request<{ ok: true }>("DELETE", `/projects/${id}/references/${refId}`),
 };
+
+/** Ekspor: the website as a zip, with the file name the server gives it ("Kafe Senja.zip"). */
+export async function exportWebsite(id: string): Promise<{ name: string; blob: Blob }> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/projects/${id}/website/export.zip`, { headers: { "x-bwa-client": CLIENT_ID } });
+  } catch {
+    throw new ApiError("Server BWA tidak merespons.", 0, serverDownHint());
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(data.error || `HTTP ${res.status}`, res.status, data.hint);
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const name = encoded ? decodeURIComponent(encoded) : "website.zip";
+  return { name, blob: await res.blob() };
+}
 
 export class AgentError extends Error {
   hint?: string;

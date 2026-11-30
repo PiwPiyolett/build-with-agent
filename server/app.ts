@@ -8,6 +8,7 @@ import { stream, streamSSE } from "hono/streaming";
 import type { AgentEvent, HandoverMode, Project, RouterStatus, Selections, Task } from "../shared/types.ts";
 import * as ideaAgent from "./agents/idea.ts";
 import * as topologyAgent from "./agents/topology.ts";
+import * as assessAgent from "./agents/assess.ts";
 import * as tasksAgent from "./agents/tasks.ts";
 import { prdFileName, writePrd } from "./agents/prd.ts";
 import {
@@ -37,6 +38,15 @@ import {
 } from "./store.ts";
 import * as ops from "./taskOps.ts";
 import { HttpError, isRecord, pick, str, strList } from "./util.ts";
+import { startPreview } from "./website/preview.ts";
+import * as website from "./website/site.ts";
+import * as references from "./references/store.ts";
+import * as designAgent from "./design/agent.ts";
+import { setCapture, type CaptureFn } from "./design/capture.ts";
+import * as designAi from "./design/ai.ts";
+import * as design from "./design/store.ts";
+import * as toWebsite from "./design/toWebsite.ts";
+import * as designExport from "./design/export.ts";
 
 const PORT = Number(process.env.PORT || 3900);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -90,7 +100,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 app.onError((err, c) => {
-  if (err instanceof HttpError) return c.json({ error: err.message, hint: err.hint }, err.status);
+  if (err instanceof HttpError) return c.json({ ...err.data, error: err.message, hint: err.hint }, err.status);
   if (err instanceof LlmError) return c.json({ error: err.message, hint: err.hint, code: err.code }, 502);
   console.error(err);
   return c.json({ error: (err as Error).message || "Terjadi kesalahan di server." }, 500);
@@ -120,7 +130,7 @@ interface RunContext {
   onProgress: (p: { chars: number; reasoningChars: number }) => void;
 }
 
-function agentStream(c: Context, agent: "idea" | "topology" | "tasks", work: (run: RunContext) => Promise<unknown>) {
+function agentStream(c: Context, agent: "idea" | "topology" | "tasks" | "website" | "design", work: (run: RunContext) => Promise<unknown>) {
   c.header("Content-Type", "application/x-ndjson; charset=utf-8");
   c.header("Cache-Control", "no-cache, no-transform");
   c.header("X-Accel-Buffering", "no");
@@ -145,7 +155,7 @@ function agentStream(c: Context, agent: "idea" | "topology" | "tasks", work: (ru
         message:
           getSettings().provider === "mcp"
             ? "Mengirim permintaan ke asisten AI…"
-            : `Menghubungi 9router · model ${brainLabel(agent) || "(belum dipilih)"}`,
+            : `Menghubungi 9router · model ${brainLabel(agent === "website" || agent === "design" ? "tasks" : agent) || "(belum dipilih)"}`,
       });
       const result = await work(run);
       await emit({ type: "done", result });
@@ -330,7 +340,7 @@ app.patch("/api/projects/:id", async (c) => {
   const project = mutateProject(c.req.param("id"), sourceOf(c), (p) => {
     if (body.name !== undefined) p.name = str(body.name, 80) || p.name;
     if (body.prompt !== undefined) p.prompt = str(body.prompt, 4000) || p.prompt;
-    if (body.stage !== undefined) p.stage = pick(body.stage, ["idea", "topology", "tasks", "prd"] as const, p.stage);
+    if (body.stage !== undefined) p.stage = pick(body.stage, ["idea", "topology", "design", "tasks", "prd", "website"] as const, p.stage);
     if (body.idea !== undefined && body.idea !== null) p.idea = ideaAgent.normalizeExploration(body.idea, p.prompt);
     if (body.selections !== undefined) p.selections = normalizeSelections(body.selections, p);
     if (body.brief !== undefined && body.brief !== null) p.brief = ideaAgent.normalizeBrief(body.brief, p.brief?.name ?? p.name);
@@ -341,6 +351,9 @@ app.patch("/api/projects/:id", async (c) => {
 
 app.delete("/api/projects/:id", (c) => {
   deleteProject(c.req.param("id"));
+  website.removeWebsiteData(c.req.param("id"));
+  references.removeReferenceData(c.req.param("id"));
+  design.removeDesignData(c.req.param("id"));
   return c.json({ ok: true });
 });
 
@@ -352,11 +365,16 @@ app.get("/api/projects/:id/events", (c) => {
       if (event.id === id) void s.writeSSE({ event: "project", data: JSON.stringify(event) });
     };
     bus.on("project", onEvent);
+    const onDesign = (event: { id: string; updatedAt: string }) => {
+      if (event.id === id) void s.writeSSE({ event: "design", data: JSON.stringify(event) });
+    };
+    bus.on("design", onDesign);
     const ping = setInterval(() => void s.writeSSE({ event: "ping", data: "{}" }), 20_000);
     await s.writeSSE({ event: "hello", data: JSON.stringify({ id }) });
     await new Promise<void>((resolve) => s.onAbort(resolve));
     clearInterval(ping);
     bus.off("project", onEvent);
+    bus.off("design", onDesign);
   });
 });
 
@@ -411,6 +429,60 @@ app.post("/api/projects/:id/agents/idea/brief", async (c) => {
   });
 });
 
+// ---------- import: assess the imported documents, then start where the user chose ----------
+
+app.post("/api/projects/:id/agents/import/assess", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  if (!getProject(id).references.some((r) => r.kind === "text")) {
+    throw new HttpError(400, "Tambahkan dokumen teks dulu (PRD, brief, atau catatan). Gambar saja belum bisa dinilai.");
+  }
+  return agentStream(c, "idea", async (run) => {
+    const result = await assessAgent.assess(getProject(id), run);
+    return mutateProject(id, source, (p) => {
+      p.assessment = { ...result, at: new Date().toISOString(), chosen: null };
+      const present = result.checklist.filter((i) => i.present).length;
+      pushActivity(p, "agent-1", `menilai dokumen acuan (${present} dari ${result.checklist.length} butir ada)`);
+      return p;
+    });
+  });
+});
+
+/** { start: "idea" | "topology" | "path" }: Ide needs no AI; Topologi gets a brief; the choice of path also a topology. */
+app.post("/api/projects/:id/agents/import/start", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  const start = (await readBody(c)).start;
+  if (start !== "idea" && start !== "topology" && start !== "path") {
+    throw new HttpError(400, "Titik mulai harus idea, topology, atau path.");
+  }
+  const project = getProject(id);
+  if (!project.assessment) throw new HttpError(409, "Nilai dokumen acuannya dulu sebelum memilih titik mulai.");
+  if (start !== "idea" && (project.brief || project.topology)) {
+    throw new HttpError(409, "Proyek ini sudah punya brief atau topologi. Lanjutkan dari sana supaya hasil kerjamu tidak tertimpa.");
+  }
+  return agentStream(c, "idea", async (run) => {
+    if (start !== "idea") {
+      const brief = await assessAgent.briefFromDocuments(getProject(id), run);
+      mutateProject(id, source, (p) => {
+        p.brief = brief;
+        p.name = brief.name || p.name;
+        pushActivity(p, "agent-1", "menyusun brief proyek dari dokumen acuan");
+      });
+    }
+    const topology = start === "path" ? await topologyAgent.generate(getProject(id), run) : null;
+    return mutateProject(id, source, (p) => {
+      if (topology) {
+        p.topology = topology;
+        pushActivity(p, "agent-2", `memetakan ${topology.nodes.length} node fitur dari dokumen acuan`);
+      }
+      p.stage = start === "path" ? "topology" : "idea";
+      if (p.assessment) p.assessment.chosen = start;
+      return p;
+    });
+  });
+});
+
 app.post("/api/projects/:id/agents/topology/generate", async (c) => {
   const id = c.req.param("id");
   const source = sourceOf(c);
@@ -448,7 +520,8 @@ app.post("/api/projects/:id/agents/tasks/generate", async (c) => {
   const project = getProject(id);
   if (!project.brief || !project.topology) throw new HttpError(400, "Butuh brief dan topologi fitur sebelum membagi task.");
   return agentStream(c, "tasks", async (run) => {
-    const plan = await tasksAgent.generatePlan(getProject(id), run);
+    // With a BWADesain design, the tasks that build the interface point at its screens.
+    const plan = await tasksAgent.generatePlan(getProject(id), run, design.designScreens(id));
     const { provider, handover } = getSettings();
     const saved = mutateProject(id, source, (p) => {
       p.phases = plan.phases;
@@ -493,6 +566,169 @@ app.post("/api/projects/:id/agents/prd/generate", async (c) => {
     });
   });
 });
+
+// ---------- the website builder: the user's assistant writes the site through the website_* tools ----------
+
+app.post("/api/projects/:id/agents/website/build", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "website", (run) =>
+    website.runBuild(id, { wishes: str(body.wishes, 2000), rebuild: body.rebuild === true }, run, source),
+  );
+});
+
+/** Jadikan website from BWADesain: BWA writes the pages from the design, then the assistant adds behaviour. */
+app.post("/api/projects/:id/agents/website/from-design", (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "website", (run) => toWebsite.runDesignToWebsite(id, run, source));
+});
+
+/** Kirim sekarang ({ request, element }) or Kirim semua ({ queue: true }). */
+app.post("/api/projects/:id/agents/website/revise", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  // Checked before streaming starts, so an empty request is a plain 400 instead of a failed run.
+  const pick = website.pickRevisions(id, await readBody(c));
+  return agentStream(c, "website", (run) => website.runRevise(id, pick, run, source));
+});
+
+app.post("/api/projects/:id/website/revisions", async (c) =>
+  c.json(website.addRevision(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.post("/api/projects/:id/website/assets", async (c) =>
+  c.json(website.userAddAsset(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.delete("/api/projects/:id/website/revisions/:revisionId", (c) =>
+  c.json(website.removeRevision(c.req.param("id"), c.req.param("revisionId"), sourceOf(c))),
+);
+
+// ---------- reference documents (imported PRDs, briefs and pictures) ----------
+
+// ---------- BWADesain: the design, held here so the canvas and the AI share one document ----------
+
+/** { kind: "website" | "app" | "solo" }: makes the design (or returns the one there is). */
+app.post("/api/projects/:id/design", async (c) => c.json(design.createDesign(c.req.param("id"), (await readBody(c)).kind, sourceOf(c))));
+app.get("/api/projects/:id/design", (c) => c.json(design.designView(c.req.param("id"))));
+/** { commands: [...] }: from the canvas or the palette; one request is one Ctrl+Z step. */
+app.post("/api/projects/:id/design/commands", async (c) => c.json(design.userCommands(c.req.param("id"), (await readBody(c)).commands)));
+
+// ---------- BWADesain with AI: the user's assistant designs through the design_* tools ----------
+
+/** Step 1 of making a design with AI, { wishes }: the design system, for the user to approve. */
+app.post("/api/projects/:id/agents/design/system", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runSystem(id, str(body.wishes, 2000), run, source));
+});
+app.post("/api/projects/:id/design/system/approve", (c) => c.json(designAi.approveSystem(c.req.param("id"), sourceOf(c))));
+
+/** Step 2a: the screens the AI proposes, for the user to tick. */
+app.post("/api/projects/:id/agents/design/proposal", (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runProposal(id, run, source));
+});
+
+/** Step 2b, { screens: [{ name, purpose }] }: the ticked screens. */
+app.post("/api/projects/:id/agents/design/screens", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runScreens(id, body.screens, run, source));
+});
+
+/** Kirim sekarang ({ request, selection: [ids] }) or Kirim semua ({ queue: true }). */
+app.post("/api/projects/:id/agents/design/revise", async (c) => {
+  const id = c.req.param("id");
+  const source = sourceOf(c);
+  // Checked before streaming starts, so an empty request is a plain 400 instead of a failed run.
+  const pick = designAi.pickRevisions(id, await readBody(c));
+  return agentStream(c, "design", (run) => designAi.runRevise(id, pick, run, source));
+});
+app.post("/api/projects/:id/design/revisions", async (c) => c.json(designAi.addRevision(c.req.param("id"), await readBody(c), sourceOf(c))));
+app.delete("/api/projects/:id/design/revisions/:revisionId", (c) =>
+  c.json(designAi.removeRevision(c.req.param("id"), c.req.param("revisionId"), sourceOf(c))),
+);
+
+/** Tinjau dengan AI, { findings }: the canvas's own audit findings, then the AI's review. */
+app.post("/api/projects/:id/agents/design/review", async (c) => {
+  const id = c.req.param("id");
+  const body = await readBody(c);
+  const source = sourceOf(c);
+  getProject(id);
+  return agentStream(c, "design", (run) => designAi.runReview(id, body.findings, run, source));
+});
+app.post("/api/projects/:id/design/undo", (c) => c.json(design.undoDesign(c.req.param("id"))));
+app.post("/api/projects/:id/design/redo", (c) => c.json(design.undoDesign(c.req.param("id"), true)));
+app.post("/api/projects/:id/design/versions", async (c) =>
+  c.json(design.saveDesignVersion(c.req.param("id"), (await readBody(c)).label, sourceOf(c))),
+);
+app.post("/api/projects/:id/design/versions/:n/restore", (c) =>
+  c.json(design.restoreDesign(c.req.param("id"), Number(c.req.param("n")), sourceOf(c))),
+);
+/** A file to save: ASCII for old clients, and the real name (any language) for the rest, as the website zip does. */
+const download = (name: string, body: Uint8Array | string, type: string) =>
+  new Response(body as unknown as BodyInit, {
+    headers: {
+      "Content-Type": type,
+      "Content-Disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    },
+  });
+
+app.get("/api/projects/:id/design/export.bwadesain", (c) => {
+  const { name, bytes } = design.exportDesign(c.req.param("id"));
+  return download(name, bytes, "application/zip");
+});
+
+/** Ekspor PNG (scale 1 or 2), SVG and PDF: drawn by the desktop app; elsewhere a 503 that says so. */
+app.get("/api/projects/:id/design/export/png", async (c) => {
+  const { name, bytes } = await designExport.exportPng(c.req.param("id"), str(c.req.query("screen"), 40), Number(c.req.query("scale")) || 1);
+  return download(name, bytes, "image/png");
+});
+app.get("/api/projects/:id/design/export/svg", async (c) => {
+  const { name, text } = await designExport.exportSvg(c.req.param("id"), str(c.req.query("screen"), 40));
+  return download(name, text, "image/svg+xml; charset=utf-8");
+});
+app.get("/api/projects/:id/design/export/pdf", async (c) => {
+  const { name, bytes } = await designExport.exportPdf(c.req.param("id"));
+  return download(name, bytes, "application/pdf");
+});
+/** { name, data }: a picture for the canvas, as base64; answers the src an image node uses (gambar/<name>). */
+app.post("/api/projects/:id/design/images", async (c) => c.json(design.addDesignImage(c.req.param("id"), await readBody(c))));
+app.get("/api/projects/:id/design/gambar/:name", (c) => {
+  const { bytes, type } = design.readDesignImage(c.req.param("id"), c.req.param("name"));
+  return new Response(bytes as unknown as BodyInit, { headers: { "Content-Type": type, "Cache-Control": "no-cache" } });
+});
+
+/** { name, data }: a .bwadesain as base64 becomes a new design-only project. */
+app.post("/api/designs", async (c) => c.json(design.startDesign(await readBody(c), sourceOf(c))));
+app.post("/api/designs/import", async (c) => c.json(design.importDesign(await readBody(c), sourceOf(c))));
+
+app.get("/api/projects/:id/references", (c) => c.json(references.listReferences(c.req.param("id"))));
+
+/** One file per request, as base64 in JSON: { name, data, conflict? }. */
+app.post("/api/projects/:id/references", async (c) =>
+  c.json(await references.addReference(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.delete("/api/projects/:id/references/:refId", (c) =>
+  c.json(references.removeReference(c.req.param("id"), c.req.param("refId"), sourceOf(c))),
+);
+
+/** A picture's description: { caption }. */
+app.patch("/api/projects/:id/references/:refId", async (c) =>
+  c.json(references.setCaption(c.req.param("id"), c.req.param("refId"), (await readBody(c)).caption, sourceOf(c))),
+);
 
 // ---------- topology & tasks edits (web UI) ----------
 
@@ -570,6 +806,62 @@ app.get("/api/projects/:id/export/json", (c) => {
   });
 });
 
+// ---------- website (web UI) ----------
+
+app.get("/api/projects/:id/website", (c) => c.json(website.websiteView(c.req.param("id"))));
+
+app.post("/api/projects/:id/website", (c) => c.json(website.createWebsite(c.req.param("id"), sourceOf(c))));
+
+app.post("/api/projects/:id/website/undo", (c) => c.json(website.undoWebsite(c.req.param("id"), sourceOf(c))));
+
+/**
+ * Buka folder: shows the website folder in Explorer (Finder, a file manager). The desktop app passes Electron's
+ * shell.openPath to startServer; the web version asks the system directly. Only this project's folder is opened.
+ */
+let openFolder: (folder: string) => Promise<unknown> = async (folder) => {
+  const command = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  const child = spawn(command, [folder], { detached: true, stdio: "ignore" });
+  child.on("error", (err) => console.warn(`[buka folder] ${err.message}`));
+  child.unref();
+};
+
+app.post("/api/projects/:id/website/open-folder", async (c) => {
+  await openFolder(website.websiteFolder(c.req.param("id")));
+  return c.json({ ok: true });
+});
+
+/** Ekspor. The name comes twice: plain ASCII for old browsers, and UTF-8 so "Kafe Senja" or accented names stay whole. */
+app.get("/api/projects/:id/website/export.zip", (c) => {
+  const { name, bytes } = website.exportWebsite(c.req.param("id"));
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
+    "Content-Type": "application/zip",
+    "Content-Disposition": `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+    "Cache-Control": "no-store",
+  });
+});
+
+/**
+ * Settings > Lanjutan > Pilih folder: Windows' own folder dialog. Only the desktop app has one, which it passes to
+ * startServer; the web version types the path instead.
+ */
+let pickFolder: (() => Promise<string | null>) | null = null;
+
+app.post("/api/system/pick-folder", async (c) => {
+  if (!pickFolder) throw new HttpError(403, "Jendela pilih folder hanya ada di aplikasi desktop. Ketik jalurnya di kolom.");
+  return c.json({ folder: await pickFolder() });
+});
+
+app.post("/api/projects/:id/website/edit-text", async (c) =>
+  c.json(website.userEditText(c.req.param("id"), await readBody(c), sourceOf(c))),
+);
+
+app.post("/api/projects/:id/website/versions/:n/restore", (c) => {
+  const n = Number(c.req.param("n"));
+  if (!Number.isInteger(n) || n < 1) throw new HttpError(400, "Nomor versi tidak valid.");
+  return c.json(website.restoreWebsite(c.req.param("id"), n, sourceOf(c)));
+});
+
 // ---------- agent bridge: used by the MCP server, the CLI, or any HTTP client ----------
 
 const agentName = (value: unknown) => str(value, 60).replace(/[^\w.@:+ -]/g, "") || "agent";
@@ -628,7 +920,9 @@ app.get("/api/agent/projects", (c) => {
   return c.json({ projects, markdown });
 });
 
-app.get("/api/agent/projects/:id/context", (c) => c.json({ markdown: contextMarkdown(getProject(c.req.param("id"))) }));
+app.get("/api/agent/projects/:id/context", (c) =>
+  c.json({ markdown: contextMarkdown(getProject(c.req.param("id")), design.designScreens(c.req.param("id"))) }),
+);
 
 app.get("/api/agent/projects/:id/prd", (c) => {
   const project = getProject(c.req.param("id"));
@@ -747,6 +1041,109 @@ app.post("/api/agent/projects/:id/tasks/:taskId/release", async (c) => {
   return c.json(result);
 });
 
+// ---------- website files: the only folder an agent may touch, through website_* tools ----------
+// The path travels in the query or the body, never in the URL path, so "../" reaches the checks in
+// server/website/files.ts exactly as the agent sent it instead of being tidied away by URL parsing first.
+
+app.get("/api/agent/projects/:id/website/files", (c) => {
+  const id = c.req.param("id");
+  const rel = c.req.query("path");
+  if (rel === undefined) {
+    const files = website.agentList(id);
+    return c.json({ files, markdown: website.filesMarkdown(files) });
+  }
+  const file = website.agentRead(id, rel);
+  return c.json({ file, markdown: website.readMarkdown(file) });
+});
+
+app.put("/api/agent/projects/:id/website/files", async (c) => {
+  const body = await readBody(c);
+  const content = typeof body.content === "string" ? body.content : "";
+  const file = website.agentWrite(c.req.param("id"), agentName(body.agent), body.path, content);
+  return c.json({ file, markdown: `✓ ${file.path} disimpan (${website.sizeLabel(file.size)}).` });
+});
+
+app.delete("/api/agent/projects/:id/website/files", async (c) => {
+  const body = await readBody(c);
+  const rel = website.agentDelete(c.req.param("id"), agentName(body.agent), body.path);
+  return c.json({ ok: true, markdown: `✓ ${rel} dihapus.` });
+});
+
+/** Openverse photos under the licenses the user chose. A used-up limit is a 429 that tells the AI to use CSS instead. */
+app.get("/api/agent/projects/:id/website/photos", async (c) => {
+  const query = str(c.req.query("q"), 200);
+  if (!query) throw new HttpError(400, "Tulis kata kunci pencarian foto.");
+  const count = Math.min(20, Math.max(1, Number(c.req.query("count")) || 8));
+  const photos = await website.agentSearchPhotos(c.req.param("id"), query, count);
+  return c.json({ photos, markdown: website.photosMarkdown(query, photos) });
+});
+
+app.post("/api/agent/projects/:id/website/photos/use", async (c) => {
+  const body = await readBody(c);
+  const file = await website.agentUsePhoto(c.req.param("id"), agentName(body.agent), str(body.photo_id, 100), str(body.name, 60));
+  return c.json({ file, markdown: website.usedPhotoMarkdown(file) });
+});
+
+/** get_reference_doc: one part of an imported document's text (?part=1 by default). */
+/** design_run_command: the AI's commands, applied as one; the user's Ctrl+Z history starts over. */
+app.post("/api/agent/projects/:id/design/commands", async (c) =>
+  c.json({ ok: true, markdown: designAgent.agentRunCommands(c.req.param("id"), (await readBody(c)).commands) }),
+);
+
+/** design_inspect: the design overview, or one layer (?layer=) and everything inside it. */
+app.get("/api/agent/projects/:id/design/inspect", (c) =>
+  c.json({ markdown: designAgent.agentInspect(c.req.param("id"), str(c.req.query("layer"), 40)) }),
+);
+
+/** design_write_screen: { tree, replace?, page? }: a whole screen as a JSON tree, as one AI step. */
+app.post("/api/agent/projects/:id/design/write-screen", async (c) =>
+  c.json({ markdown: designAgent.agentWriteScreen(c.req.param("id"), await readBody(c)) }),
+);
+
+/** design_screenshot: a screen photographed in a hidden window (desktop app only). */
+app.get("/api/agent/projects/:id/design/screenshot", async (c) =>
+  c.json(await designAgent.agentScreenshot(c.req.param("id"), str(c.req.query("screen"), 40))),
+);
+
+/** get_design_screen: a screen for the coding agent that builds it (by id or name), or the list of screens. */
+app.get("/api/agent/projects/:id/design/screen", async (c) =>
+  c.json(await designAgent.agentDesignScreen(c.req.param("id"), str(c.req.query("screen"), 120))),
+);
+
+/** design_guide: design references from the ui-ux-pro-max data. */
+app.get("/api/agent/projects/:id/design/guide", (c) =>
+  c.json({ markdown: designAgent.agentGuide(c.req.param("id"), str(c.req.query("topic"), 40), str(c.req.query("q"), 200)) }),
+);
+
+/** design_audit: BWA's own checks, for one screen (?screen=) or the whole design. */
+app.get("/api/agent/projects/:id/design/audit", async (c) =>
+  c.json({ markdown: await designAgent.agentAudit(c.req.param("id"), str(c.req.query("screen"), 40)) }),
+);
+
+app.get("/api/agent/projects/:id/references/:refId/text", (c) => {
+  const part = Number(c.req.query("part") ?? 1);
+  return c.json({ markdown: references.referencePart(c.req.param("id"), c.req.param("refId"), part) });
+});
+
+/** get_reference_image: an imported picture as base64 with its description (data is null when it is too big). */
+app.get("/api/agent/projects/:id/references/:refId/image", (c) =>
+  c.json(references.referenceImage(c.req.param("id"), c.req.param("refId"))),
+);
+
+/** website_design_guide: design references from the ui-ux-pro-max data, searched by BWA. */
+app.get("/api/agent/projects/:id/website/design", (c) => {
+  const markdown = website.agentDesignGuide(c.req.param("id"), str(c.req.query("topic"), 40), str(c.req.query("q"), 200));
+  return c.json({ markdown });
+});
+
+/** website_use_font: a free-licensed font downloaded into fonts/, so the site still works offline. */
+app.post("/api/agent/projects/:id/website/fonts", async (c) => {
+  const body = await readBody(c);
+  const weights = (Array.isArray(body.weights) ? body.weights : []).map(Number).filter((w) => Number.isInteger(w) && w >= 100 && w <= 900);
+  const markdown = await website.agentUseFont(c.req.param("id"), agentName(body.agent), str(body.family, 80), weights, body.italic === true);
+  return c.json({ markdown });
+});
+
 // ---------- MCP brain: a standby agent answers the prompts of Agent 1, 2 and 3 ----------
 
 app.post("/api/agent/brain/wait", async (c) => {
@@ -829,12 +1226,30 @@ export interface RunningServer {
 }
 
 /** Starts listening; rejects with the socket error (e.g. EADDRINUSE) so the caller decides what to do. */
-export function startServer(opts: { port?: number; host?: string } = {}): Promise<RunningServer> {
+export function startServer(
+  opts: {
+    port?: number;
+    host?: string;
+    openPath?: (folder: string) => Promise<unknown>;
+    /** Electron's folder dialog; null when the user cancels */
+    pickFolder?: () => Promise<string | null>;
+    /** Electron's hidden window, to photograph a design screen for design_screenshot */
+    capture?: CaptureFn;
+  } = {},
+): Promise<RunningServer> {
+  if (opts.openPath) openFolder = opts.openPath;
+  if (opts.pickFolder) pickFolder = opts.pickFolder;
+  if (opts.capture) setCapture(opts.capture);
   const port = opts.port ?? PORT;
   const hostname = opts.host ?? HOST;
   return new Promise((resolve, reject) => {
-    const server = serve({ fetch: app.fetch, port, hostname }, () => {
+    const server = serve({ fetch: app.fetch, port, hostname }, async () => {
       server.off("error", reject);
+      // The website preview runs beside the API on a port of its own. Without it BWA still works, minus the preview.
+      const preview = await startPreview().catch((err: Error) => {
+        console.warn(`[pratinjau] gagal menyala: ${err.message}`);
+        return null;
+      });
       const s = getSettings();
       console.log(
         [
@@ -850,7 +1265,10 @@ export function startServer(opts: { port?: number; host?: string } = {}): Promis
       );
       resolve({
         url: `http://${hostname === "0.0.0.0" ? "127.0.0.1" : hostname}:${port}`,
-        close: () => new Promise<void>((done) => server.close(() => done())),
+        close: async () => {
+          await preview?.close();
+          await new Promise<void>((done) => server.close(() => done()));
+        },
       });
     });
     server.once("error", reject);

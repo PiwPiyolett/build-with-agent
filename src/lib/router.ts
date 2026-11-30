@@ -4,7 +4,7 @@ import { withViewTransition } from "./viewTransition";
 
 export type Route = { name: "home" } | { name: "history" } | { name: "help" } | { name: "project"; id: string; stage: Stage | null };
 
-const STAGES: Stage[] = ["idea", "topology", "tasks", "prd"];
+const STAGES: Stage[] = ["idea", "topology", "design", "tasks", "prd", "website"];
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
