@@ -41,7 +41,7 @@ export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, o
   return (
     <Modal open={open} onClose={onClose} eyebrow="Langkah berikutnya" title="Mau diapakan idenya?" width="max-w-6xl">
       <p className="text-[14.5px] text-ink-2">
-        Topologi fiturnya sudah siap. Pilih jalurnya. Jalur lain tetap bisa diambil kapan saja.
+        Peta fiturnya sudah siap. Pilih jalurnya. Jalur lain tetap bisa diambil kapan saja.
       </p>
 
       <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -108,7 +108,7 @@ export function PathChoiceDialog({ open, project, busy, onClose, onBuildTasks, o
           <div className="eyebrow mt-4">Dibagikan ke orang lain</div>
           <h3 className="display mt-1 text-[21px] leading-tight text-ink">Jadikan PRD (.md)</h3>
           <p className="mt-2 text-[14px] leading-relaxed text-ink-2">
-            Agent 3 menulis Product Requirements Document dari ide, brief, dan topologi fitur: tujuan, persona, user story,
+            Agent 3 menulis Product Requirements Document dari ide, brief, dan peta fitur: tujuan, persona, user story,
             kebutuhan fungsional dan non-fungsional, rencana rilis, sampai risiko.
           </p>
           <ul className="mt-3 space-y-1.5 text-[13.5px] text-ink-2">

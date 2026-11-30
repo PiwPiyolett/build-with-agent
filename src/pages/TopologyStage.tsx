@@ -141,7 +141,7 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
     } catch (err) {
       dirty.current = true;
       setSaveState("error");
-      toast(`Topologi gagal disimpan: ${(err as Error).message}`, "error");
+      toast(`Peta fitur gagal disimpan: ${(err as Error).message}`, "error");
     }
   }, [setProject, toast]);
 
@@ -455,7 +455,7 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
     if (project.prd?.edited) {
       const ok = await confirm({
         title: "Tulis ulang PRD?",
-        body: "PRD yang sudah kamu edit akan diganti hasil baru dari Agent 3, disusun dari topologi terbaru.",
+        body: "PRD yang sudah kamu edit akan diganti hasil baru dari Agent 3, disusun dari peta fitur terbaru.",
         confirmLabel: "Tulis ulang",
         danger: true,
       });
@@ -617,7 +617,7 @@ function TopologyEditor({ project, setProject, runner, remote }: Props) {
           "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:max-h-[64dvh] max-md:rounded-t-2xl max-md:border-t max-md:border-rule max-md:shadow-2xl",
           !selected && "max-md:hidden",
         )}
-        aria-label={selected ? "Inspektor node" : "Ringkasan topologi"}
+        aria-label={selected ? "Inspektor node" : "Ringkasan peta fitur"}
       >
         {selected ? (
           <NodeInspector

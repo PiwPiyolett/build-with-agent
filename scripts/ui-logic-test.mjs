@@ -2,6 +2,7 @@
 //   node --import tsx scripts/ui-logic-test.mjs
 
 import { agentWaitView } from "../src/lib/agentWait.ts";
+import { estimateLabel, TASK_TYPES, taskTypeLabel } from "../src/lib/format.ts";
 import { nextGlowSpot } from "../src/lib/glow.ts";
 import { projectProgress } from "../src/lib/projectProgress.ts";
 import { parseHash } from "../src/lib/router.ts";
@@ -33,14 +34,14 @@ const line = (p) => p.steps.map((s) => `${s.label}:${s.state}`).join(" ");
 
 let p = projectProgress({ stage: "idea", taskStrip: [] });
 check(p.percent === null, "belum ada task: tidak ada persentase");
-check(line(p) === "Ide:current Topologi:todo Task:todo Selesai:todo", "tahap ide");
+check(line(p) === "Ide:current Peta fitur:todo Task:todo Selesai:todo", "tahap ide");
 
 p = projectProgress({ stage: "topology", taskStrip: [] });
-check(line(p) === "Ide:done Topologi:current Task:todo Selesai:todo", "tahap topologi");
+check(line(p) === "Ide:done Peta fitur:current Task:todo Selesai:todo", "tahap topologi");
 
 p = projectProgress({ stage: "tasks", taskStrip: strip(7, 5) });
 check(p.percent === 58, "7 dari 12 task: 58%");
-check(line(p) === "Ide:done Topologi:done Task:current Selesai:todo", "task masih berjalan");
+check(line(p) === "Ide:done Peta fitur:done Task:current Selesai:todo", "task masih berjalan");
 
 p = projectProgress({ stage: "tasks", taskStrip: strip(199, 1) });
 check(p.percent === 99, "199 dari 200 belum boleh terbaca 100%");
@@ -50,25 +51,25 @@ check(p.percent === 25, "hanya task selesai yang dihitung");
 
 p = projectProgress({ stage: "tasks", taskStrip: strip(14) });
 check(p.percent === 100, "semua task selesai: 100%");
-check(line(p) === "Ide:done Topologi:done Task:done Selesai:current", "semua task selesai: proyek selesai");
+check(line(p) === "Ide:done Peta fitur:done Task:done Selesai:current", "semua task selesai: proyek selesai");
 
 p = projectProgress({ stage: "tasks", taskStrip: [] });
-check(p.percent === null && line(p) === "Ide:done Topologi:done Task:current Selesai:todo", "tahap task tanpa task tidak langsung selesai");
+check(p.percent === null && line(p) === "Ide:done Peta fitur:done Task:current Selesai:todo", "tahap task tanpa task tidak langsung selesai");
 
 p = projectProgress({ stage: "prd", taskStrip: [] });
 check(p.percent === null, "jalur PRD tanpa task: tidak ada persentase");
-check(line(p) === "Ide:done Topologi:done PRD:done Selesai:current", "PRD sudah ditulis: proyek selesai");
+check(line(p) === "Ide:done Peta fitur:done PRD:done Selesai:current", "PRD sudah ditulis: proyek selesai");
 
 p = projectProgress({ stage: "prd", taskStrip: strip(1, 1) });
 check(p.percent === 50, "PRD ditulis setelah task dibagi: progres task tetap terlihat");
 
 // The Website path: done once the site has a front page, and the quick path never shows a Topologi step.
 p = projectProgress({ stage: "website", taskStrip: [], website: "empty", hasTopology: true });
-check(p.percent === null && line(p) === "Ide:done Topologi:done Website:current Selesai:todo", "jalur Website, belum ada halaman");
+check(p.percent === null && line(p) === "Ide:done Peta fitur:done Website:current Selesai:todo", "jalur Website, belum ada halaman");
 p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: true });
-check(line(p) === "Ide:done Topologi:done Website:done Selesai:current", "jalur Website dengan index.html: proyek selesai");
+check(line(p) === "Ide:done Peta fitur:done Website:done Selesai:current", "jalur Website dengan index.html: proyek selesai");
 p = projectProgress({ stage: "website", taskStrip: [], website: "empty", hasTopology: false });
-check(line(p) === "Ide:done Website:current Selesai:todo", "jalur cepat tanpa Topologi tidak menampilkan langkah Topologi");
+check(line(p) === "Ide:done Website:current Selesai:todo", "jalur cepat tanpa peta fitur tidak menampilkan langkahnya");
 p = projectProgress({ stage: "website", taskStrip: [], website: "built", hasTopology: false });
 check(line(p) === "Ide:done Website:done Selesai:current", "jalur cepat yang sudah punya halaman: selesai");
 
@@ -77,15 +78,15 @@ check(line(p) === "Ide:done Website:done Selesai:current", "jalur cepat yang sud
 p = projectProgress({ stage: "design", taskStrip: [], design: "solo" });
 check(p.percent === null && line(p) === "Desain:current", "desain saja: satu langkah, Desain");
 p = projectProgress({ stage: "design", taskStrip: [], design: "app", hasTopology: true });
-check(line(p) === "Ide:done Topologi:done Desain:current Task:todo Selesai:todo", "jalur Aplikasi: Desain sebelum Task");
+check(line(p) === "Ide:done Peta fitur:done Desain:current Task:todo Selesai:todo", "jalur Aplikasi: Desain sebelum Task");
 p = projectProgress({ stage: "tasks", taskStrip: strip(2, 2), design: "app", hasTopology: true });
-check(p.percent === 50 && line(p) === "Ide:done Topologi:done Desain:done Task:current Selesai:todo", "sesudah desain, task berjalan: Desain tetap tampil selesai");
+check(p.percent === 50 && line(p) === "Ide:done Peta fitur:done Desain:done Task:current Selesai:todo", "sesudah desain, task berjalan: Desain tetap tampil selesai");
 p = projectProgress({ stage: "design", taskStrip: [], design: "website", website: "empty", hasTopology: false });
 check(line(p) === "Ide:done Desain:current Website:todo Selesai:todo", "jalur cepat Website dengan desain: Desain sebelum Website");
 p = projectProgress({ stage: "website", taskStrip: [], design: "website", website: "built", hasTopology: true });
-check(line(p) === "Ide:done Topologi:done Desain:done Website:done Selesai:current", "website dari desain sudah punya halaman: selesai");
+check(line(p) === "Ide:done Peta fitur:done Desain:done Website:done Selesai:current", "website dari desain sudah punya halaman: selesai");
 p = projectProgress({ stage: "prd", taskStrip: [], design: "app" });
-check(line(p) === "Ide:done Topologi:done PRD:done Selesai:current", "jalur PRD tidak mendapat langkah Desain");
+check(line(p) === "Ide:done Peta fitur:done PRD:done Selesai:current", "jalur PRD tidak mendapat langkah Desain");
 
 // ---------- messages from the website preview ----------
 
@@ -202,6 +203,15 @@ check(w.title === "Agent berhenti" && w.offerConnect, "berhenti karena tidak ada
 check(!wait({ failed: true }).offerConnect, "berhenti padahal asisten siaga (misalnya timeout): tanpa tombol hubungkan");
 w = agentWaitView({ mcp: false, standby: false, failed: false, waitedLong: true, received: false });
 check(w.title === "Agent sedang bekerja" && !w.offerConnect && /30 sampai 90 detik/.test(w.note ?? ""), "mode 9router tidak pernah menawarkan menghubungkan asisten");
+
+// ---------- task cards: kinds and estimates in plain Indonesian, stored values untouched ----------
+
+check(TASK_TYPES.every((t) => taskTypeLabel(t) !== t), "setiap jenis task punya nama Indonesia");
+check(taskTypeLabel("backend") === "Server" && taskTypeLabel("frontend") === "Tampilan" && taskTypeLabel("docs") === "Dokumen", "backend, frontend, docs: Server, Tampilan, Dokumen");
+check(taskTypeLabel("migrasi-khusus") === "migrasi-khusus", "jenis yang tidak dikenal ditampilkan apa adanya");
+check(estimateLabel("S") === "< 1 jam" && estimateLabel("M") === "1–3 jam" && estimateLabel("L") === "3–6 jam", "estimasi S, M, L: < 1 jam, 1–3 jam, 3–6 jam");
+check(estimateLabel("m") === "1–3 jam", "estimasi huruf kecil tetap dikenali");
+check(estimateLabel("2 hari") === "2 hari" && estimateLabel("") === "", "estimasi lain ditampilkan apa adanya");
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);

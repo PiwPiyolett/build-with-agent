@@ -459,7 +459,7 @@ app.post("/api/projects/:id/agents/import/start", async (c) => {
   const project = getProject(id);
   if (!project.assessment) throw new HttpError(409, "Nilai dokumen acuannya dulu sebelum memilih titik mulai.");
   if (start !== "idea" && (project.brief || project.topology)) {
-    throw new HttpError(409, "Proyek ini sudah punya brief atau topologi. Lanjutkan dari sana supaya hasil kerjamu tidak tertimpa.");
+    throw new HttpError(409, "Proyek ini sudah punya brief atau peta fitur. Lanjutkan dari sana supaya hasil kerjamu tidak tertimpa.");
   }
   return agentStream(c, "idea", async (run) => {
     if (start !== "idea") {
@@ -502,7 +502,7 @@ app.post("/api/projects/:id/agents/topology/grow", async (c) => {
   const id = c.req.param("id");
   const body = await readBody(c);
   const source = sourceOf(c);
-  if (!getProject(id).topology) throw new HttpError(400, "Topologi belum ada.");
+  if (!getProject(id).topology) throw new HttpError(400, "Peta fitur belum ada.");
   const nodeId = str(body.nodeId, 80) || null;
   return agentStream(c, "topology", async (run) => {
     const { topology, added } = await topologyAgent.grow(getProject(id), nodeId, run);
@@ -518,7 +518,7 @@ app.post("/api/projects/:id/agents/tasks/generate", async (c) => {
   const id = c.req.param("id");
   const source = sourceOf(c);
   const project = getProject(id);
-  if (!project.brief || !project.topology) throw new HttpError(400, "Butuh brief dan topologi fitur sebelum membagi task.");
+  if (!project.brief || !project.topology) throw new HttpError(400, "Butuh brief dan peta fitur sebelum membagi task.");
   return agentStream(c, "tasks", async (run) => {
     // With a BWADesain design, the tasks that build the interface point at its screens.
     const plan = await tasksAgent.generatePlan(getProject(id), run, design.designScreens(id));
@@ -553,7 +553,7 @@ app.post("/api/projects/:id/agents/prd/generate", async (c) => {
   const id = c.req.param("id");
   const source = sourceOf(c);
   const project = getProject(id);
-  if (!project.brief || !project.topology) throw new HttpError(400, "Butuh brief dan topologi fitur sebelum menulis PRD.");
+  if (!project.brief || !project.topology) throw new HttpError(400, "Butuh brief dan peta fitur sebelum menulis PRD.");
   return agentStream(c, "tasks", async (run) => {
     const { markdown, model } = await writePrd(getProject(id), run);
     return mutateProject(id, source, (p) => {

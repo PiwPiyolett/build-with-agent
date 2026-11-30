@@ -57,7 +57,7 @@ const LABELS: Record<ChecklistKey, string> = {
   tech: "teknologi",
   constraints: "batasan",
 };
-const START_LABELS: Record<StartPoint, string> = { idea: "Ide", topology: "Topologi", path: "pilihan jalur" };
+const START_LABELS: Record<StartPoint, string> = { idea: "Ide", topology: "Peta fitur", path: "pilihan jalur" };
 
 /** The proposal, or the furthest start before it that the checklist supports. */
 function furthestAllowed(proposed: StartPoint, checklist: ChecklistItem[]): StartPoint {

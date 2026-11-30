@@ -165,6 +165,42 @@ export function HomePage() {
         </h1>
         <p className="mt-2.5 min-h-7 text-[19px] font-medium tracking-[-0.008em] text-ink-2">{quote}</p>
 
+        {/* No assistant yet: the first thing to do, so it sits above the idea box and stays in view on short screens. */}
+        {notReady && (
+          <div className="glass-card mt-3.5 flex items-start gap-2.5 rounded-[18px] px-4 py-3 text-left text-[13.5px] text-ink-2">
+            <span className="mt-1.5">
+              <Led state={status.state === "stalled" || (status.provider === "mcp" && status.state === "off") ? "amber" : "red"} />
+            </span>
+            <div>
+              <p>
+                <span className="font-semibold text-ink">{status.error ?? "Asisten AI belum terhubung."}</span>{" "}
+                {status.hint ?? "BWA belum bisa bekerja sampai asisten AI siap."}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {desktop && status.provider === "9router" && status.state === "off" && (
+                  <button className="btn btn-primary btn-sm" onClick={launchRouter} disabled={launching}>
+                    {launching ? "Membuka 9router…" : "Jalankan 9router"}
+                  </button>
+                )}
+                {status.provider === "9router" && status.state !== "off" && (
+                  <a className="btn btn-secondary btn-sm" href={ROUTER_DASHBOARD} target="_blank" rel="noreferrer">
+                    Buka dashboard 9router
+                  </a>
+                )}
+                {status.provider === "mcp" ? (
+                  <button className="btn btn-primary btn-sm" onClick={openGuide}>
+                    Hubungkan asisten AI
+                  </button>
+                ) : (
+                  <button className="btn btn-ghost btn-sm" onClick={openSettings}>
+                    Atur koneksi
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         <section
           className={cx("ask", dragging && "is-dropping")}
           onDragOver={(e) => {
@@ -273,40 +309,7 @@ export function HomePage() {
           </label>
         </div>
 
-        {notReady ? (
-          <div className="glass-card mt-3.5 flex items-start gap-2.5 rounded-[18px] px-4 py-3 text-left text-[13.5px] text-ink-2">
-            <span className="mt-1.5">
-              <Led state={status.state === "stalled" || (status.provider === "mcp" && status.state === "off") ? "amber" : "red"} />
-            </span>
-            <div>
-              <p>
-                <span className="font-semibold text-ink">{status.error ?? "Asisten AI belum terhubung."}</span>{" "}
-                {status.hint ?? "BWA belum bisa bekerja sampai asisten AI siap."}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {desktop && status.provider === "9router" && status.state === "off" && (
-                  <button className="btn btn-primary btn-sm" onClick={launchRouter} disabled={launching}>
-                    {launching ? "Membuka 9router…" : "Jalankan 9router"}
-                  </button>
-                )}
-                {status.provider === "9router" && status.state !== "off" && (
-                  <a className="btn btn-secondary btn-sm" href={ROUTER_DASHBOARD} target="_blank" rel="noreferrer">
-                    Buka dashboard 9router
-                  </a>
-                )}
-                {status.provider === "mcp" ? (
-                  <button className="btn btn-primary btn-sm" onClick={openGuide}>
-                    Hubungkan asisten AI
-                  </button>
-                ) : (
-                  <button className="btn btn-ghost btn-sm" onClick={openSettings}>
-                    Atur koneksi
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : (
+        {!notReady && (
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {SEEDS.map((seed) => (
               <button key={seed.label} className="seed" onClick={() => setPrompt(seed.idea)}>

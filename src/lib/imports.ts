@@ -23,7 +23,7 @@ export const CHECKLIST_LABEL: Record<ChecklistKey, string> = {
 /** The three start points as the dialog offers them, in BWA's order. */
 export const START_OPTIONS: { point: StartPoint; label: string; hint: string }[] = [
   { point: "idea", label: "Mulai dari Ide", hint: "Agent 1 mengembangkan idenya menjadi pilihan, dengan dokumenmu sebagai acuan." },
-  { point: "topology", label: "Mulai dari Topologi", hint: "Agent 1 menyusun brief dari dokumenmu. Berikutnya kamu memetakan fitur." },
+  { point: "topology", label: "Mulai dari Peta fitur", hint: "Agent 1 menyusun brief dari dokumenmu. Berikutnya kamu memetakan fitur." },
   { point: "path", label: "Langsung pilih jalur", hint: "Brief dan peta fitur disusun dari dokumenmu, lalu kamu memilih cara membangunnya." },
 ];
 

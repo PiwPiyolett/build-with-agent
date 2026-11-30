@@ -64,7 +64,25 @@ export const TASK_TYPES = [
   "docs",
 ];
 
-export const COMPLEXITY_LABEL = ["", "Sepele", "Ringan", "Sedang", "Berat", "Sangat berat"];
+/** What a task's kind is called on screen. The stored value (and AGENTS.md for coding agents) stays in English. */
+const TASK_TYPE_LABEL: Record<string, string> = {
+  setup: "Persiapan",
+  frontend: "Tampilan",
+  backend: "Server",
+  database: "Basis data",
+  integration: "Integrasi",
+  testing: "Pengujian",
+  devops: "Rilis",
+  design: "Desain",
+  docs: "Dokumen",
+};
+export const taskTypeLabel = (type: string) => TASK_TYPE_LABEL[type] ?? type;
+
+/** Agent 3 estimates in S (< 1 h), M (1-3 h) and L (3-6 h); anything else is shown as written. */
+const ESTIMATE_LABEL: Record<string, string> = { S: "< 1 jam", M: "1–3 jam", L: "3–6 jam" };
+export const estimateLabel = (estimate: string) => ESTIMATE_LABEL[estimate.trim().toUpperCase()] ?? estimate;
+
+export const COMPLEXITY_LABEL =["", "Sepele", "Ringan", "Sedang", "Berat", "Sangat berat"];
 
 export function prdFileName(name: string) {
   const slug = name

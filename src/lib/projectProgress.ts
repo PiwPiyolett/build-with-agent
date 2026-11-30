@@ -27,14 +27,14 @@ export function projectProgress({ stage, taskStrip, website, hasTopology = true,
 
   // The Website path ends once the site has a front page. The quick path skipped Topologi, so it is not shown.
   if (stage === "website" || (stage === "design" && design === "website")) {
-    const labels = ["Ide", ...(hasTopology ? ["Topologi"] : []), ...desain, "Website", "Selesai"];
+    const labels = ["Ide", ...(hasTopology ? ["Peta fitur"] : []), ...desain, "Website", "Selesai"];
     const reached = stage === "design" ? labels.indexOf("Desain") : website === "built" ? labels.length - 1 : labels.length - 2;
     return road(labels, reached);
   }
 
   // A PRD is the end of its path. Tasks are the end of theirs only once every one of them is done.
   const finished = stage === "prd" || (stage === "tasks" && total > 0 && done === total);
-  const labels = ["Ide", "Topologi", ...desain, stage === "prd" ? "PRD" : "Task", "Selesai"];
+  const labels = ["Ide", "Peta fitur", ...desain, stage === "prd" ? "PRD" : "Task", "Selesai"];
   const reached = finished ? labels.length - 1 : stage === "idea" ? 0 : stage === "topology" ? 1 : stage === "design" ? labels.indexOf("Desain") : labels.length - 2;
   return road(labels, reached);
 }

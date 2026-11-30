@@ -108,7 +108,7 @@ function ProjectBar({
     const design = available.design;
     return [
       { key: "idea", label: step(1, "Ide"), href: projectHref(project.id, "idea") },
-      { key: "topology", label: step(2, "Topologi"), href: projectHref(project.id, "topology"), enabled: available.topology },
+      { key: "topology", label: step(2, "Peta fitur"), href: projectHref(project.id, "topology"), enabled: available.topology },
       ...(design ? [{ key: "design" as Stage, label: step(3, "Desain"), href: projectHref(project.id, "design") }] : []),
       { key: "tasks", label: step(design ? 4 : 3, "Task"), href: projectHref(project.id, "tasks"), enabled: available.tasks },
       // The last step forks: build with an assistant, write a PRD to share, or make a website.

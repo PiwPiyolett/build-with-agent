@@ -15,12 +15,12 @@ const USE_STEPS = [
 const IMPORT_STEPS = [
   { title: "Seret dokumenmu", note: "Ke kotak ide di Halaman Utama, lampirkan lewat ikon klip, atau tempel teksnya." },
   { title: "Lihat penilaiannya", note: "Agent 1 mengecek masalah, pengguna, fitur, layar, teknologi, dan batasan." },
-  { title: "Pilih titik mulai", note: "Dari Ide, dari Topologi, atau langsung pilih jalur." },
+  { title: "Pilih titik mulai", note: "Dari Ide, dari Peta fitur, atau langsung pilih jalur." },
   { title: "Tambah kapan saja", note: "Tombol klip di samping nama proyek menyimpan acuan untuk semua agen." },
 ];
 
 const WEBSITE_STEPS = [
-  { title: "Pilih jalur Website", note: "Dari Topologi, atau Langsung bangun website di tahap Ide." },
+  { title: "Pilih jalur Website", note: "Dari Peta fitur, atau Langsung bangun website di tahap Ide." },
   { title: "Bangun dengan AI", note: "Tulis keinginan tambahan kalau ada. Asisten menulis seluruh websitenya." },
   { title: "Revisi", note: "Pilih Revisi, klik bagian yang mau diubah, lalu kirim. Klik dua kali untuk mengedit teks." },
   { title: "Ekspor", note: "Unduh zip siap unggah, lengkap dengan panduan cara mengunggahnya." },

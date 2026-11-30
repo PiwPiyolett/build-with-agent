@@ -4,7 +4,7 @@ import type { Project, Task, TaskStatus } from "../../shared/types";
 import type { AgentRunner } from "../components/AgentRun";
 import { LedStrip, Modal, Segmented, StatusLed, useConfirm, useToast } from "../components/ui";
 import { api } from "../lib/api";
-import { clock, cx, STATUS_META, timeAgo } from "../lib/format";
+import { clock, cx, estimateLabel, STATUS_META, taskTypeLabel, timeAgo } from "../lib/format";
 import { projectHref } from "../lib/router";
 import { ConnectAgentDialog } from "../tasks/ConnectAgentDialog";
 import { TaskDrawer } from "../tasks/TaskDrawer";
@@ -143,16 +143,21 @@ export function TasksStage({ project, setProject, runner }: Props) {
             </div>
             <div className="flex flex-wrap gap-2">
               <button className="btn btn-primary" onClick={() => setConnectOpen(true)}>
-                <Cable size={16} /> Hubungkan agent
+                <Cable size={16} /> Hubungkan agent coding
               </button>
               <button className="btn btn-secondary" onClick={() => setAddOpen(true)}>
-                <Plus size={16} /> Task
+                <Plus size={16} /> Tambah task
               </button>
-              <a className="btn btn-secondary btn-icon" href={`/api/projects/${project.id}/export/agents-md`} download="AGENTS.md" title="Unduh AGENTS.md">
-                <Download size={16} />
+              <a
+                className="btn btn-secondary"
+                href={`/api/projects/${project.id}/export/agents-md`}
+                download="AGENTS.md"
+                title="Daftar task dan aturan kerja untuk agent coding, dalam satu berkas"
+              >
+                <Download size={16} /> Unduh AGENTS.md
               </a>
-              <button className="btn btn-ghost btn-icon" onClick={regenerate} disabled={runner.busy} title="Bagi ulang dengan Agent 3">
-                <Router size={16} />
+              <button className="btn btn-ghost" onClick={regenerate} disabled={runner.busy} title="Agent 3 membagi ulang semua task dari peta fitur">
+                <Router size={16} /> Bagi ulang
               </button>
             </div>
           </section>
@@ -168,7 +173,7 @@ export function TasksStage({ project, setProject, runner }: Props) {
               ]}
             />
             <a href={projectHref(project.id, "topology")} className="text-[13px] font-semibold text-steel hover:text-ink">
-              Lihat topologi fitur
+              Lihat peta fitur
             </a>
           </div>
 
@@ -240,10 +245,10 @@ function TaskCard({ task, project, onOpen }: { task: Task; project: Project; onO
       <div className="flex items-center gap-2">
         <StatusLed status={task.status} />
         <span className="mono text-[11px] font-semibold text-ink-2">{task.id}</span>
-        <span className="tag">{task.type}</span>
+        <span className="tag">{taskTypeLabel(task.type)}</span>
         {task.priority === "high" && <span className="tag tag-ink">Tinggi</span>}
-        <span className="mono ml-auto text-[10.5px] text-steel" title="Estimasi">
-          {task.estimate}
+        <span className="ml-auto whitespace-nowrap text-[11px] text-steel" title="Perkiraan waktu">
+          {estimateLabel(task.estimate)}
         </span>
       </div>
       <div className={cx("mt-1.5 text-[14px] font-semibold leading-snug", task.status === "done" ? "text-ink-2" : "text-ink")}>{task.title}</div>
@@ -325,7 +330,7 @@ function Checklist({
                     {t.title}
                   </button>
                   <span className="hidden sm:inline-flex">
-                    <span className="tag">{t.type}</span>
+                    <span className="tag">{taskTypeLabel(t.type)}</span>
                   </span>
                   {t.assignee && (
                     <span className={cx("hidden md:inline-flex", t.status === "in_progress" ? "agent-chip" : "tag normal-case tracking-normal")}>
