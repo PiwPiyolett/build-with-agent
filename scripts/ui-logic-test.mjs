@@ -3,6 +3,7 @@
 
 import { agentWaitView } from "../src/lib/agentWait.ts";
 import { estimateLabel, TASK_TYPES, taskTypeLabel } from "../src/lib/format.ts";
+import { normalizeNarrative, renderPrd } from "../server/agents/prd.ts";
 import { nextGlowSpot } from "../src/lib/glow.ts";
 import { projectProgress } from "../src/lib/projectProgress.ts";
 import { parseHash } from "../src/lib/router.ts";
@@ -212,6 +213,22 @@ check(taskTypeLabel("migrasi-khusus") === "migrasi-khusus", "jenis yang tidak di
 check(estimateLabel("S") === "< 1 jam" && estimateLabel("M") === "1–3 jam" && estimateLabel("L") === "3–6 jam", "estimasi S, M, L: < 1 jam, 1–3 jam, 3–6 jam");
 check(estimateLabel("m") === "1–3 jam", "estimasi huruf kecil tetap dikenali");
 check(estimateLabel("2 hari") === "2 hari" && estimateLabel("") === "", "estimasi lain ditampilkan apa adanya");
+
+// ---------- the PRD's "made with" line names the brain that really wrote it ----------
+
+const prdProject = {
+  prompt: "Aplikasi perpustakaan",
+  brief: { name: "Pinjam Buku", oneLiner: "", problem: "", solution: "", targetUsers: [], platforms: [], coreValue: "", keyCapabilities: [], monetization: "", techStack: [], mvpScope: "", constraints: [] },
+  topology: { name: "Pinjam Buku", nodes: [{ id: "root", kind: "product", label: "Pinjam Buku", parentId: null, description: "", priority: "must", complexity: 1 }], links: [] },
+};
+const prdTopology = prdProject.topology;
+const madeWith = (language, provider) => {
+  const md = renderPrd(prdProject, normalizeNarrative({ language }, {}, prdTopology), provider);
+  return /\*\*(?:Disusun dengan|Prepared with):\*\* ([^\n]*)/.exec(md)?.[1] ?? "";
+};
+check(!/9router/.test(madeWith("id", "mcp")) && /asisten AI/.test(madeWith("id", "mcp")), "PRD dari asisten AI (MCP) tidak menyebut 9router");
+check(!/9router/.test(madeWith("en", "mcp")) && /AI assistant/.test(madeWith("en", "mcp")), "PRD berbahasa Inggris dari asisten AI tidak menyebut 9router");
+check(/9router/.test(madeWith("id", "9router")), "PRD yang memang ditulis lewat 9router tetap menyebutnya");
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);

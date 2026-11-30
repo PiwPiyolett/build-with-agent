@@ -24,7 +24,7 @@ function Ring({ percent, website }: { percent: number | null; website?: "empty" 
     <div className="progress-ring" role="img" aria-label={label} title={label}>
       <svg viewBox="0 0 58 58" aria-hidden>
         <circle cx="29" cy="29" r={RADIUS} stroke="#efeff2" />
-        {!!fill && <circle className="progress-ring-fill" cx="29" cy="29" r={RADIUS} stroke="url(#ring-red)" strokeLinecap="round" strokeDasharray={`${(CIRCUMFERENCE * fill) / 100} ${CIRCUMFERENCE}`} />}
+        {!!fill && <circle className="progress-ring-fill" cx="29" cy="29" r={RADIUS} stroke="url(#ring-brand)" strokeLinecap="round" strokeDasharray={`${(CIRCUMFERENCE * fill) / 100} ${CIRCUMFERENCE}`} />}
       </svg>
       {website ? (
         <b className={website === "built" ? "text-brand-deep" : "text-mute"}>
@@ -108,9 +108,10 @@ export function HistoryPage() {
     <div className="mx-auto w-full max-w-[960px] px-6 pb-16 pt-[118px]">
       <svg width="0" height="0" className="absolute" aria-hidden>
         <defs>
-          <linearGradient id="ring-red" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#ef3b41" />
-            <stop offset="1" stopColor="#b3121a" />
+          {/* The edition's brand colours (red or indigo), from the CSS variables in index.css. */}
+          <linearGradient id="ring-brand" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" style={{ stopColor: "rgb(var(--brand-light-rgb))" }} />
+            <stop offset="1" style={{ stopColor: "rgb(var(--brand-dark-rgb))" }} />
           </linearGradient>
         </defs>
       </svg>
