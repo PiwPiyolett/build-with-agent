@@ -3,7 +3,7 @@ import { Check, PenTool, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { projectHref } from "../lib/router";
 import type { Project, Task, TaskLogKind, TaskPriority, TaskStatus } from "../../shared/types";
 import { Segmented, StatusLed } from "../components/ui";
-import { clock, cx, STATUS_META, TASK_TYPES, timeAgo } from "../lib/format";
+import { clock, cx, estimateLabel, STATUS_META, TASK_TYPES, taskTypeLabel, timeAgo } from "../lib/format";
 
 const LOG_LABEL: Record<TaskLogKind, string> = {
   create: "membuat task",
@@ -139,12 +139,12 @@ export function TaskDrawer({ project, task, onClose: finishClosing, onPatch, onD
             </div>
             <div>
               <label className="label" htmlFor="t-type">
-                Tipe
+                Jenis
               </label>
               <select id="t-type" className="field" value={task.type} onChange={(e) => commit("type", e.target.value)}>
                 {[...new Set([...TASK_TYPES, task.type])].map((t) => (
                   <option key={t} value={t}>
-                    {t}
+                    {taskTypeLabel(t)}
                   </option>
                 ))}
               </select>
@@ -163,15 +163,15 @@ export function TaskDrawer({ project, task, onClose: finishClosing, onPatch, onD
               />
             </div>
             <div>
-              <span className="label">Estimasi</span>
+              <span className="label">Perkiraan waktu</span>
               <Segmented<string>
-                label="Estimasi"
+                label="Perkiraan waktu"
                 value={task.estimate}
                 onChange={(v) => commit("estimate", v)}
                 options={[
-                  { value: "S", label: "S", title: "Kurang dari 1 jam" },
-                  { value: "M", label: "M", title: "1 sampai 3 jam" },
-                  { value: "L", label: "L", title: "3 sampai 6 jam" },
+                  { value: "S", label: estimateLabel("S") },
+                  { value: "M", label: estimateLabel("M") },
+                  { value: "L", label: estimateLabel("L") },
                 ]}
               />
             </div>

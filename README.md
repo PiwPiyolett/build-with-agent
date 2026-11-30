@@ -15,11 +15,11 @@ From a one-sentence idea (or a PRD or brief you already have) to screen designs,
 BWA runs three AI agents. Their brain is the coding agent you already use, **Claude Code or Codex**, connected over MCP and running on its own subscription or model, so you need no API key.
 
 1. **Agent 1 · Idea Developer**: turns a raw idea into directions and clickable choice groups (users, platform, features, stack, MVP scope), then sums your picks up as a project brief.
-2. **Agent 2 · Feature Architect**: maps the brief into a feature topology (product → modules → features, integrations, dependencies) that you edit like a network diagram.
-3. **Agent 3**: once the topology is ready, pick a path:
+2. **Agent 2 · Feature Architect**: maps the brief into a feature map (product → modules → features, integrations, dependencies) that you edit like a network diagram.
+3. **Agent 3**: once the feature map is ready, pick a path:
    - **Build it with a coding agent**: Agent 3 splits the features into ordered tasks. Claude Code, Codex, Cursor, and other agents take them over MCP, implement them in your repository, and tick them off in BWA live.
    - **Write a PRD (.md)**: a complete Product Requirements Document for your team, client, lecturer, or investors.
-   - **Make a website**: your assistant builds a static website (HTML, CSS, JavaScript) in a folder of its own. You preview it in BWA, revise it by clicking on it, and export it as a zip ready to upload. This path can also start straight from the idea, without a topology.
+   - **Make a website**: your assistant builds a static website (HTML, CSS, JavaScript) in a folder of its own. You preview it in BWA, revise it by clicking on it, and export it as a zip ready to upload. This path can also start straight from the idea, without a feature map.
 
 Before the tasks or the website you can design the screens first in **BWADesain**, the design canvas inside BWA (see [Design with BWADesain](#design-with-bwadesain)).
 
@@ -67,7 +67,7 @@ The plugin adds `/bwa:start`. With BWA running, it registers the `bwa` MCP serve
 
 ```
 Claude Code session, opened in your project folder → /bwa
-  │ Idea and Topology: you work in BWA; the session answers each step in the background
+  │ Idea and Feature map: you work in BWA; the session answers each step in the background
   ▼
 "Split into tasks" → the tasks are ready
   ▼
@@ -78,7 +78,7 @@ Handover: the same session becomes the project's coding agent
 
 1. Open a **new** agent session in **your project's repository folder** (where the code will be written).
 2. Claude Code: type `/bwa` (or `/bwa:start` from the plugin). Codex: type `$bwa`.
-3. The light in BWA turns green ("Asisten AI siap · Claude"). Work through Idea and Topology in BWA; keep the session open. Close it when you finish, because even waiting uses a little of your plan.
+3. The light in BWA turns green ("Asisten AI siap · Claude"). Work through Idea and Feature map (Peta fitur) in BWA; keep the session open. Close it when you finish, because even waiting uses a little of your plan.
 4. Choose what happens after the tasks are split, in **Mau diapakan idenya?** (above "Bagi jadi task") or in Settings:
 
 | Mode | What the session does |
@@ -94,7 +94,7 @@ To continue a project later in a fresh session, type `/bwa task` (or `/bwa task 
 - If no agent is standby for about 45 seconds, the run stops with instructions. Jobs live in memory and are dropped when BWA closes.
 - The Timeout setting limits how long an agent may take to answer one job after picking it up; time waiting in the queue does not count.
 - One session answers one job at a time. A PRD is two jobs, so it is faster with two sessions standby.
-- The agent's own model decides quality and speed. To switch models midway (for example Sonnet for ideas, Opus for topology and tasks): press Esc, run `/model`, then type `/bwa` or "continue". Jobs sent in the meantime wait in the queue for about two minutes.
+- The agent's own model decides quality and speed. To switch models midway (for example Sonnet for ideas, Opus for the feature map and tasks): press Esc, run `/model`, then type `/bwa` or "continue". Jobs sent in the meantime wait in the queue for about two minutes.
 - In brain mode the session never touches your files. Code is written only after the handover. The exceptions are a website job, which writes only to that project's website folder, through BWA's `website_*` tools, and a design job, which changes only that project's BWADesain design, through the `design_*` tools. A job that carries your imported references may also read them, read-only, with `get_reference_doc` and `get_reference_image`.
 
 </details>
@@ -102,17 +102,17 @@ To continue a project later in a fresh session, type `/bwa task` (or `/bwa task 
 <details>
 <summary><b>How it works</b></summary>
 
-When you run an agent in the UI, BWA queues its prompt. The standby session long-polls `wait_for_brain_job` (about 100 seconds per call when connected through BWA, 40 when connected by hand), answers exactly as the job instructs, and returns it with `submit_brain_result`. BWA turns the answer into ideas, a topology, or tasks. Every empty answer costs one model turn, so a longer wait uses less of your plan.
+When you run an agent in the UI, BWA queues its prompt. The standby session long-polls `wait_for_brain_job` (about 100 seconds per call when connected through BWA, 40 when connected by hand), answers exactly as the job instructs, and returns it with `submit_brain_result`. BWA turns the answer into ideas, a feature map, or tasks. Every empty answer costs one model turn, so a longer wait uses less of your plan.
 
 </details>
 
 ## PRD path
 
-From the topology, click **Lanjut: pilih jalur** (Next: choose a path), then **Tulis PRD** (Write PRD). Agent 3 writes the strategy and the detailed requirements in parallel, and BWA assembles them with your edited topology into one document: summary, background, goals and constraints, success metrics, personas, platforms and architecture, data entities, feature scope per module (MoSCoW priorities, FR-xx requirements), integrations, dependencies, user stories with acceptance criteria, user flows, non-functional requirements, release plan, risks, open questions, and a glossary. Mermaid diagrams render as images on GitHub and Notion. Preview, edit (autosaved), copy, or download the `.md`.
+From the feature map, click **Lanjut: pilih jalur** (Next: choose a path), then **Tulis PRD** (Write PRD). Agent 3 writes the strategy and the detailed requirements in parallel, and BWA assembles them with your edited feature map into one document: summary, background, goals and constraints, success metrics, personas, platforms and architecture, data entities, feature scope per module (MoSCoW priorities, FR-xx requirements), integrations, dependencies, user stories with acceptance criteria, user flows, non-functional requirements, release plan, risks, open questions, and a glossary. Mermaid diagrams render as images on GitHub and Notion. Preview, edit (autosaved), copy, or download the `.md`.
 
 ## Website path
 
-Choose **Jadikan website** (Make a website) after the topology, or **Langsung bangun website** (Build the website now) on the Idea stage to skip the topology. BWA makes a folder for the site in `Documents\BWA\<project name>` (you can change the location in Settings → Lanjutan), and your assistant writes the whole site in one job through BWA's `website_*` MCP tools, which reach nothing outside that folder.
+Choose **Jadikan website** (Make a website) after the feature map, or **Langsung bangun website** (Build the website now) on the Idea stage to skip the feature map. BWA makes a folder for the site in `Documents\BWA\<project name>` (you can change the location in Settings → Lanjutan), and your assistant writes the whole site in one job through BWA's `website_*` MCP tools, which reach nothing outside that folder.
 
 - **Build**: add optional wishes (colours, style, sections). The site is plain HTML, CSS and JavaScript, responsive, in Indonesian unless you ask otherwise, and loads nothing from the internet, so it works offline and from a zip.
 - **Design**: before writing code, the assistant looks up design references that BWA keeps (styles, palettes, font pairings, page patterns and UX rules from the ui-ux-pro-max data) and plans colours and type for the subject. A font it picks is downloaded from [Fontsource](https://fontsource.org) into the site's `fonts/` folder with its license (OFL, Apache or UFL only), so the site still works offline; with no internet it uses system fonts instead.
@@ -148,9 +148,9 @@ Already have a document? Drop it into the idea box on the home page, attach it w
 - **Files**: PDF, Word (.docx), OpenDocument (.odt), RTF, HTML, Markdown and plain text, plus PNG, JPG and WebP pictures as examples of the look you want. Up to 20 MB per file and 20 references per project. Pictures inside a PDF or Word file are not read. A scanned PDF (pictures of pages, no text) is refused with a clear message, because BWA does not read text in images.
 - **Assessment**: Agent 1 checks six things (problem, users, features, screens, technology, constraints) and suggests where to start. The suggestion never goes further than its own checklist allows, and you can pick any start:
   - **Mulai dari Ide** (start at Idea): Agent 1 develops the idea as usual, with your documents as reference.
-  - **Mulai dari Topologi** (start at Topology): Agent 1 writes the brief from your documents; you check it, then map the features.
+  - **Mulai dari Peta fitur** (start at the feature map): Agent 1 writes the brief from your documents; you check it, then map the features.
   - **Langsung pilih jalur** (choose the path straight away): the brief and the feature map are made from your documents, and the choice of path opens.
-- **References for every agent**: Idea, Topology, Tasks, PRD and Website all receive your documents, in full up to 30,000 characters per job. Longer ones go as a summary, made once by your assistant the first time a job needs it; the full text stays readable with the `get_reference_doc` tool. Only the Website agent receives the pictures (`get_reference_image`), with your description of each for assistants that cannot see images.
+- **References for every agent**: Idea, Feature map, Tasks, PRD and Website all receive your documents, in full up to 30,000 characters per job. Longer ones go as a summary, made once by your assistant the first time a job needs it; the full text stays readable with the `get_reference_doc` tool. Only the Website agent receives the pictures (`get_reference_image`), with your description of each for assistants that cannot see images.
 - **Dokumen acuan** (references): the paper clip next to the project name opens the project's references on every stage. Add or remove files and describe pictures. When a name is taken, choose to replace the old file or keep both.
 
 ## For developers
@@ -213,7 +213,7 @@ BWA can also use [9router](https://github.com/decolua/9router), an OpenAI-compat
 
 ```
 server/app.ts          HTTP app (Hono): routes, agent bridge; server/index.ts starts it for the web version
-server/agents/         prompts and normalisation for Agent 1 (idea), 2 (topology), 3 (tasks, PRD)
+server/agents/         prompts and normalisation for Agent 1 (idea), 2 (feature map), 3 (tasks, PRD)
 server/llm.ts          the brain's entry point: chat() → server/brainQueue.ts (MCP) or 9router (optional)
 server/brainQueue.ts   job queue for the MCP brain (long-poll, timeouts, standby status, handover)
 server/connect.ts      one-click connect for Claude Code and Codex
@@ -236,7 +236,7 @@ electron/main.ts       desktop app: in-process server, window, tray
 electron/platform.ts   what differs per operating system: app menu, close dialog
 shared/types.ts        shared data model
 shared/setupGuide.ts   step logic of the connect guide; its wording is in src/lib/setupGuide.ts
-src/                   React UI: home, Riwayat (projects), Bantuan (help), Idea, Topology, Design, Tasks, PRD, Website
+src/                   React UI: home, Riwayat (projects), Bantuan (help), Idea, Peta fitur (feature map), Design, Tasks, PRD, Website
 src/website/picker.js  the element picker the preview adds to every page of a website
 src/lib/editions.ts    per edition: title, school name, logo, picture, builders
 src/lib/brand.ts       the edition being built, and the quotes

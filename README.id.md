@@ -15,11 +15,11 @@ Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke desain layar
 BWA menjalankan tiga agent AI. Otaknya adalah agent coding yang sudah kamu pakai, yaitu **Claude Code atau Codex**, yang tersambung lewat MCP dan memakai langganan atau modelnya sendiri. Tidak perlu API key.
 
 1. **Agent 1 · Pengembang Ide**: mengubah ide mentah menjadi arah pengembangan dan kelompok pilihan yang bisa diklik (pengguna, platform, fitur, stack, cakupan MVP), lalu merangkum pilihanmu menjadi brief proyek.
-2. **Agent 2 · Arsitek Fitur**: memetakan brief menjadi topologi fitur (produk → modul → fitur, integrasi, dependensi) yang bisa diedit seperti diagram jaringan.
-3. **Agent 3**: setelah topologi siap, pilih jalurnya:
+2. **Agent 2 · Arsitek Fitur**: memetakan brief menjadi peta fitur (produk → modul → fitur, integrasi, dependensi) yang bisa diedit seperti diagram jaringan.
+3. **Agent 3**: setelah peta fitur siap, pilih jalurnya:
    - **Kerjakan dengan agent coding**: Agent 3 membagi fitur menjadi task berurutan. Claude Code, Codex, Cursor, dan agent lain mengambilnya lewat MCP, mengerjakannya di repository-mu, lalu mencentangnya di BWA secara langsung.
    - **Jadikan PRD (.md)**: Product Requirements Document lengkap untuk tim, klien, dosen, atau investor.
-   - **Jadikan website**: asistenmu membangun website tampilan (HTML, CSS, JavaScript) di foldernya sendiri. Kamu melihatnya langsung di BWA, merevisinya dengan mengklik bagian yang mau diubah, lalu mengekspornya sebagai zip siap unggah. Jalur ini juga bisa dimulai langsung dari tahap Ide, tanpa topologi.
+   - **Jadikan website**: asistenmu membangun website tampilan (HTML, CSS, JavaScript) di foldernya sendiri. Kamu melihatnya langsung di BWA, merevisinya dengan mengklik bagian yang mau diubah, lalu mengekspornya sebagai zip siap unggah. Jalur ini juga bisa dimulai langsung dari tahap Ide, tanpa peta fitur.
 
 Sebelum task atau website, kamu bisa merancang layarnya dulu di **BWADesain**, kanvas desain di dalam BWA (lihat [Mendesain dengan BWADesain](#mendesain-dengan-bwadesain)).
 
@@ -65,7 +65,7 @@ Plugin ini menambahkan `/bwa:start`. Saat pertama kali dijalankan dan BWA sedang
 
 ```
 Sesi Claude Code, dibuka di folder proyekmu → /bwa
-  │ Ide dan Topologi: kamu bekerja di BWA, sesi itu menjawab tiap langkah di latar
+  │ Ide dan Peta fitur: kamu bekerja di BWA, sesi itu menjawab tiap langkah di latar
   ▼
 "Bagi jadi task" → task terbentuk
   ▼
@@ -76,7 +76,7 @@ Serah-terima: sesi yang sama menjadi agent coding proyek itu
 
 1. Buka **sesi baru** agent di **folder repository proyekmu** (tempat kodenya akan ditulis).
 2. Claude Code: ketik `/bwa` (atau `/bwa:start` dari plugin). Codex: ketik `$bwa`.
-3. Lampu di BWA berubah hijau ("Asisten AI siap · Claude"). Kerjakan Ide dan Topologi di BWA, dan biarkan sesinya tetap terbuka. Kalau sudah selesai, tutup sesinya, karena selama menunggu pun ia memakai sedikit jatah langgananmu.
+3. Lampu di BWA berubah hijau ("Asisten AI siap · Claude"). Kerjakan Ide dan Peta fitur di BWA, dan biarkan sesinya tetap terbuka. Kalau sudah selesai, tutup sesinya, karena selama menunggu pun ia memakai sedikit jatah langgananmu.
 4. Pilih apa yang terjadi setelah task terbentuk, di dialog **Mau diapakan idenya?** (di atas tombol "Bagi jadi task") atau di Pengaturan:
 
 | Mode | Yang dilakukan sesi agent |
@@ -92,7 +92,7 @@ Untuk melanjutkan proyek di sesi baru, ketik `/bwa task` (atau `/bwa task p_xxxx
 - Kalau tidak ada agent yang standby selama sekitar 45 detik, run berhenti dengan petunjuk. Job tersimpan di memori, jadi ikut hilang saat BWA ditutup.
 - Timeout di Pengaturan membatasi lama agent menjawab satu job setelah mengambilnya. Waktu menunggu di antrean tidak dihitung.
 - Satu sesi mengerjakan satu job dalam satu waktu. PRD terdiri dari dua job, jadi lebih cepat kalau ada dua sesi yang standby.
-- Kualitas dan kecepatan ditentukan model agent itu sendiri. Untuk ganti model di tengah jalan (misalnya Sonnet untuk ide, Opus untuk topologi dan task): tekan Esc, jalankan `/model`, lalu ketik `/bwa` atau "lanjut". Job yang masuk selama jeda menunggu di antrean sekitar dua menit.
+- Kualitas dan kecepatan ditentukan model agent itu sendiri. Untuk ganti model di tengah jalan (misalnya Sonnet untuk ide, Opus untuk peta fitur dan task): tekan Esc, jalankan `/model`, lalu ketik `/bwa` atau "lanjut". Job yang masuk selama jeda menunggu di antrean sekitar dua menit.
 - Selama mode otak, sesi agent tidak menyentuh file. Kode baru ditulis setelah serah-terima. Pengecualiannya adalah pekerjaan website, yang hanya menulis ke folder website proyek itu lewat alat `website_*` milik BWA, dan pekerjaan desain, yang hanya mengubah desain BWADesain proyek itu lewat alat `design_*`. Pekerjaan yang membawa dokumen acuanmu juga boleh membacanya (hanya membaca) lewat `get_reference_doc` dan `get_reference_image`.
 
 </details>
@@ -100,17 +100,17 @@ Untuk melanjutkan proyek di sesi baru, ketik `/bwa task` (atau `/bwa task p_xxxx
 <details>
 <summary><b>Cara kerjanya</b></summary>
 
-Setiap kali kamu menjalankan agent di UI, BWA menaruh prompt-nya di antrean. Sesi yang standby memanggil `wait_for_brain_job` (long-poll sekitar 100 detik kalau disambungkan lewat BWA, 40 detik kalau manual), menjawab persis sesuai instruksi job, lalu mengirimnya dengan `submit_brain_result`. BWA mengubah jawabannya menjadi ide, topologi, atau task. Tiap jawaban kosong memakai satu giliran model, jadi waktu tunggu yang lebih panjang lebih hemat jatah.
+Setiap kali kamu menjalankan agent di UI, BWA menaruh prompt-nya di antrean. Sesi yang standby memanggil `wait_for_brain_job` (long-poll sekitar 100 detik kalau disambungkan lewat BWA, 40 detik kalau manual), menjawab persis sesuai instruksi job, lalu mengirimnya dengan `submit_brain_result`. BWA mengubah jawabannya menjadi ide, peta fitur, atau task. Tiap jawaban kosong memakai satu giliran model, jadi waktu tunggu yang lebih panjang lebih hemat jatah.
 
 </details>
 
 ## Jalur PRD
 
-Dari topologi, klik **Lanjut: pilih jalur** lalu **Tulis PRD**. Agent 3 menulis strategi dan rincian kebutuhan secara paralel, lalu BWA menyusunnya bersama topologi yang sudah kamu edit menjadi satu dokumen: ringkasan, latar belakang, tujuan dan batasan, metrik keberhasilan, persona, platform dan arsitektur, entitas data, cakupan fitur per modul (prioritas MoSCoW, kebutuhan FR-xx), integrasi, dependensi, user story dengan kriteria penerimaan, alur pengguna, kebutuhan non-fungsional, rencana rilis, risiko, pertanyaan terbuka, dan glosarium. Diagram Mermaid tampil sebagai gambar di GitHub dan Notion. Kamu bisa melihat pratinjau, mengedit (tersimpan otomatis), menyalin, atau mengunduh `.md`-nya.
+Dari peta fitur, klik **Lanjut: pilih jalur** lalu **Tulis PRD**. Agent 3 menulis strategi dan rincian kebutuhan secara paralel, lalu BWA menyusunnya bersama peta fitur yang sudah kamu edit menjadi satu dokumen: ringkasan, latar belakang, tujuan dan batasan, metrik keberhasilan, persona, platform dan arsitektur, entitas data, cakupan fitur per modul (prioritas MoSCoW, kebutuhan FR-xx), integrasi, dependensi, user story dengan kriteria penerimaan, alur pengguna, kebutuhan non-fungsional, rencana rilis, risiko, pertanyaan terbuka, dan glosarium. Diagram Mermaid tampil sebagai gambar di GitHub dan Notion. Kamu bisa melihat pratinjau, mengedit (tersimpan otomatis), menyalin, atau mengunduh `.md`-nya.
 
 ## Jalur Website
 
-Pilih **Jadikan website** setelah topologi, atau **Langsung bangun website** di tahap Ide untuk melewati topologi. BWA membuat folder untuk websitenya di `Documents\BWA\<nama proyek>` (lokasinya bisa diganti di Pengaturan → Lanjutan), lalu asistenmu menulis seluruh websitenya dalam satu kali kerja lewat alat MCP `website_*` milik BWA, yang tidak bisa menjangkau apa pun di luar folder itu.
+Pilih **Jadikan website** setelah peta fitur, atau **Langsung bangun website** di tahap Ide untuk melewati peta fitur. BWA membuat folder untuk websitenya di `Documents\BWA\<nama proyek>` (lokasinya bisa diganti di Pengaturan → Lanjutan), lalu asistenmu menulis seluruh websitenya dalam satu kali kerja lewat alat MCP `website_*` milik BWA, yang tidak bisa menjangkau apa pun di luar folder itu.
 
 - **Bangun**: tambahkan keinginan kalau ada (warna, gaya, bagian). Websitenya HTML, CSS, dan JavaScript biasa, responsif, berbahasa Indonesia kecuali kamu minta lain, dan tidak memuat apa pun dari internet, jadi tetap jalan tanpa internet dan dari zip.
 - **Desain**: sebelum menulis kode, asisten membaca referensi desain yang disimpan BWA (gaya, palet warna, pasangan huruf, pola halaman, dan aturan UX dari data ui-ux-pro-max), lalu merencanakan warna dan huruf yang cocok dengan topiknya. Huruf yang dipilih diunduh dari [Fontsource](https://fontsource.org) ke folder `fonts/` website bersama lisensinya (hanya OFL, Apache, atau UFL), jadi website tetap jalan tanpa internet. Kalau tidak ada internet, asisten memakai huruf bawaan sistem.
@@ -146,9 +146,9 @@ Sudah punya dokumen? Seret ke kotak ide di Halaman Utama, lampirkan lewat ikon k
 - **Berkas**: PDF, Word (.docx), OpenDocument (.odt), RTF, HTML, Markdown, dan teks biasa, ditambah gambar PNG, JPG, dan WebP sebagai contoh tampilan yang kamu mau. Paling besar 20 MB per berkas dan 20 acuan per proyek. Gambar di dalam PDF atau Word tidak dibaca. PDF hasil pindai (gambar halaman, tanpa teks) ditolak dengan pesan yang jelas, karena BWA tidak membaca tulisan di dalam gambar.
 - **Penilaian**: Agent 1 mengecek enam hal (masalah, pengguna, fitur, layar, teknologi, batasan) lalu mengusulkan titik mulai. Usulannya tidak pernah melampaui daftar periksanya sendiri, dan kamu bebas memilih titik mana pun:
   - **Mulai dari Ide**: Agent 1 mengembangkan idenya seperti biasa, dengan dokumenmu sebagai acuan.
-  - **Mulai dari Topologi**: Agent 1 menyusun brief dari dokumenmu; kamu memeriksanya, lalu memetakan fitur.
+  - **Mulai dari Peta fitur**: Agent 1 menyusun brief dari dokumenmu; kamu memeriksanya, lalu memetakan fitur.
   - **Langsung pilih jalur**: brief dan peta fitur disusun dari dokumenmu, lalu pilihan jalur langsung terbuka.
-- **Acuan untuk semua agen**: Ide, Topologi, Task, PRD, dan Website menerima dokumenmu, utuh sampai 30.000 huruf per pekerjaan. Dokumen yang lebih panjang dikirim sebagai ringkasan, yang dibuat sekali oleh asistenmu saat pertama kali dibutuhkan; teks lengkapnya tetap bisa dibaca lewat alat `get_reference_doc`. Hanya agen Website yang menerima gambar (`get_reference_image`), beserta keteranganmu untuk asisten yang tidak bisa melihat gambar.
+- **Acuan untuk semua agen**: Ide, Peta fitur, Task, PRD, dan Website menerima dokumenmu, utuh sampai 30.000 huruf per pekerjaan. Dokumen yang lebih panjang dikirim sebagai ringkasan, yang dibuat sekali oleh asistenmu saat pertama kali dibutuhkan; teks lengkapnya tetap bisa dibaca lewat alat `get_reference_doc`. Hanya agen Website yang menerima gambar (`get_reference_image`), beserta keteranganmu untuk asisten yang tidak bisa melihat gambar.
 - **Dokumen acuan**: ikon klip di samping nama proyek membuka acuan proyek itu di tahap mana pun. Tambah atau hapus berkas, dan beri keterangan pada gambar. Kalau namanya sudah ada, pilih mengganti berkas lama atau menyimpan keduanya.
 
 ## Untuk pengembang
@@ -211,7 +211,7 @@ BWA juga bisa memakai [9router](https://github.com/decolua/9router), proxy API O
 
 ```
 server/app.ts          aplikasi HTTP (Hono): rute, jembatan agent; server/index.ts menjalankannya untuk versi web
-server/agents/         prompt dan normalisasi Agent 1 (ide), 2 (topologi), 3 (task, PRD)
+server/agents/         prompt dan normalisasi Agent 1 (ide), 2 (peta fitur), 3 (task, PRD)
 server/llm.ts          titik masuk otak: chat() → server/brainQueue.ts (MCP) atau 9router (opsional)
 server/brainQueue.ts   antrean job untuk otak MCP (long-poll, timeout, status standby, serah-terima)
 server/connect.ts      sambungkan satu klik untuk Claude Code dan Codex
@@ -234,7 +234,7 @@ electron/main.ts       aplikasi desktop: server di dalam aplikasi, jendela, tray
 electron/platform.ts   yang berbeda di tiap sistem operasi: menu aplikasi, pesan saat menutup jendela
 shared/types.ts        model data bersama
 shared/setupGuide.ts   logika langkah panduan Hubungkan asisten AI; teksnya di src/lib/setupGuide.ts
-src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Topologi, Desain, Task, PRD, Website
+src/                   UI React: Halaman Utama, Riwayat, Bantuan, Ide, Peta fitur, Desain, Task, PRD, Website
 src/website/picker.js  pemilih elemen yang ditambahkan pratinjau ke setiap halaman website
 src/lib/editions.ts    isi tiap edisi: judul, nama sekolah, logo, gambar, daftar pembuat
 src/lib/brand.ts       edisi yang sedang dibangun, dan kutipan

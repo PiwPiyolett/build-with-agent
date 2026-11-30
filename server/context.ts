@@ -79,7 +79,7 @@ export function taskMarkdown(project: Project, t: Task): string {
 
 function featureMap(project: Project): string[] {
   const t = project.topology;
-  if (!t) return ["(topologi fitur belum dibuat)"];
+  if (!t) return ["(peta fitur belum dibuat)"];
   const children = new Map<string | null, TopoNode[]>();
   for (const n of t.nodes) children.set(n.parentId, [...(children.get(n.parentId) ?? []), n]);
   const lines: string[] = [];

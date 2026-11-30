@@ -87,8 +87,8 @@ export function PrdStage({ project, setProject, runner }: Props) {
     const ok = await confirm({
       title: "Tulis ulang PRD?",
       body: prd?.edited
-        ? "Agent 3 akan menulis PRD baru dari brief dan topologi terbaru. Editan yang sudah kamu buat akan diganti."
-        : "Agent 3 akan menulis PRD baru dari brief dan topologi terbaru.",
+        ? "Agent 3 akan menulis PRD baru dari brief dan peta fitur terbaru. Editan yang sudah kamu buat akan diganti."
+        : "Agent 3 akan menulis PRD baru dari brief dan peta fitur terbaru.",
       confirmLabel: "Tulis ulang",
       danger: !!prd?.edited,
     });
@@ -121,7 +121,7 @@ export function PrdStage({ project, setProject, runner }: Props) {
           <div className="eyebrow">PRD · Agent 3</div>
           <h2 className="display mt-2 text-[22px] leading-tight">PRD belum ditulis</h2>
           <p className="mt-2 text-[14.5px] leading-relaxed text-ink-2">
-            Agent 3 akan menulis Product Requirements Document dari brief dan topologi fitur proyek ini. Hasilnya bisa kamu
+            Agent 3 akan menulis Product Requirements Document dari brief dan peta fitur proyek ini. Hasilnya bisa kamu
             edit, lalu diunduh sebagai file .md untuk dibagikan.
           </p>
           {project.topology && project.brief ? (
@@ -130,7 +130,7 @@ export function PrdStage({ project, setProject, runner }: Props) {
             </button>
           ) : (
             <a className="btn btn-secondary mt-5" href={projectHref(project.id, "idea")}>
-              Selesaikan tahap ide dan topologi dulu
+              Selesaikan tahap ide dan peta fitur dulu
             </a>
           )}
         </div>

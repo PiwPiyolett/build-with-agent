@@ -182,7 +182,7 @@ export async function generate(project: Project, run: RunOpts): Promise<Topology
     ...refs.chat,
   });
   const topology = normalizeTopology(raw, { fallbackName: brief.name, fallbackDescription: brief.oneLiner });
-  if (topology.nodes.length < 3) throw new Error("Agent 2 menghasilkan topologi yang terlalu kecil. Coba lagi.");
+  if (topology.nodes.length < 3) throw new Error("Agent 2 menghasilkan peta fitur yang terlalu kecil. Coba lagi.");
   return topology;
 }
 

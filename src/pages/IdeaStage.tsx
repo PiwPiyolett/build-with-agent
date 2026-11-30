@@ -13,7 +13,7 @@ import { navigate, projectHref } from "../lib/router";
 import { websiteBuildStep } from "./WebsiteStage";
 
 const QUICK_BODY =
-  "Agent 1 merangkum pilihanmu menjadi brief, lalu asisten AI membangun seluruh website darinya tanpa topologi fitur. Hasilnya tampil di layar Website, dan topologi tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu.";
+  "Agent 1 merangkum pilihanmu menjadi brief, lalu asisten AI membangun seluruh website darinya tanpa peta fitur. Hasilnya tampil di layar Website, dan peta fitur tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu.";
 
 /** Desain dulu on the quick path: a design inside the website folder (made the first time), then the canvas. */
 async function openWebsiteDesign(project: Project, setProject: (p: Project) => void, onError: (message: string) => void) {
@@ -272,8 +272,8 @@ export function IdeaStage({ project, setProject, runner }: Props) {
     await flush();
     if (project.topology) {
       const ok = await confirm({
-        title: "Bangun ulang topologi?",
-        body: "Topologi fitur yang sekarang, termasuk editanmu, akan diganti hasil baru dari Agent 2.",
+        title: "Bangun ulang peta fitur?",
+        body: "Peta fitur yang sekarang, termasuk editanmu, akan diganti hasil baru dari Agent 2.",
         confirmLabel: "Bangun ulang",
       });
       if (!ok) return;
@@ -417,17 +417,17 @@ export function IdeaStage({ project, setProject, runner }: Props) {
                     <Globe size={16} /> Lihat website
                   </a>
                 ) : (
-                  <button className="btn btn-secondary" onClick={() => setQuickOpen(true)} disabled={runner.busy} title="Tanpa topologi: brief langsung dijadikan website">
+                  <button className="btn btn-secondary" onClick={() => setQuickOpen(true)} disabled={runner.busy} title="Tanpa peta fitur: brief langsung dijadikan website">
                     <Globe size={16} /> Langsung bangun website
                   </button>
                 )}
                 {project.topology && (
                   <a className="btn btn-secondary" href={projectHref(project.id, "topology")}>
-                    Lihat topologi
+                    Lihat peta fitur
                   </a>
                 )}
                 <button className="btn btn-primary" onClick={buildTopology} disabled={runner.busy}>
-                  {project.topology ? "Bangun ulang topologi" : "Bangun topologi fitur"}
+                  {project.topology ? "Bangun ulang peta fitur" : "Bangun peta fitur"}
                   <ArrowRight size={16} />
                 </button>
               </div>
@@ -731,7 +731,7 @@ function BriefFromDocuments({ project, setProject, runner }: Props) {
       <WishesDialog
         open={quickOpen}
         title="Langsung bangun website?"
-        body="Asisten AI membangun seluruh website dari brief ini dan dokumen acuanmu, tanpa topologi fitur. Topologi tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu."
+        body="Asisten AI membangun seluruh website dari brief ini dan dokumen acuanmu, tanpa peta fitur. Peta fitur tetap bisa dibuat nanti. Mau merancang layarnya dulu? Pilih Desain dulu: websitenya nanti dibuat dari desain itu."
         confirmLabel="Bangun website"
         busy={runner.busy}
         onClose={() => setQuickOpen(false)}

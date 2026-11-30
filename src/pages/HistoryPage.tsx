@@ -92,7 +92,7 @@ export function HistoryPage() {
   const remove = async (p: ProjectSummary) => {
     const ok = await confirm({
       title: `Hapus "${p.name}"?`,
-      body: "Ide, topologi, dan semua task proyek ini akan dihapus dari BWA. File hasil kerja di folder kamu tidak tersentuh.",
+      body: "Ide, peta fitur, dan semua task proyek ini akan dihapus dari BWA. File hasil kerja di folder kamu tidak tersentuh.",
       confirmLabel: "Hapus proyek",
       danger: true,
     });

@@ -299,9 +299,10 @@ check(garbage.checklist.length === 6 && garbage.checklist.every((i) => !i.presen
 const without = (...missing) => KEYS.map((key) => ({ key, present: !missing.includes(key), note: "" }));
 check(normalizeAssessment({ checklist: without("tech", "constraints"), start: "path" }).start === "path", "pengaman: pilihan jalur cukup dengan masalah, pengguna, fitur, dan layar (teknologi dan batasan boleh kurang)");
 const noScreens = normalizeAssessment({ checklist: without("screens"), start: "path", reason: "lengkap" });
-check(noScreens.start === "topology", "pengaman: usulan pilihan jalur tanpa layar diturunkan ke Topologi");
+check(noScreens.start === "topology", "pengaman: usulan pilihan jalur tanpa layar diturunkan ke Peta fitur");
 check(noScreens.reason.includes("lengkap") && /layar/i.test(noScreens.reason), "pengaman: alasan menjelaskan kenapa usulannya diturunkan");
-check(normalizeAssessment({ checklist: without("users"), start: "topology" }).start === "idea", "pengaman: usulan Topologi tanpa pengguna diturunkan ke Ide");
+check(/Dimulai dari Peta fitur karena/.test(noScreens.reason), "pengaman: alasannya memakai nama tahap yang tampil (Peta fitur)");
+check(normalizeAssessment({ checklist: without("users"), start: "topology" }).start === "idea", "pengaman: usulan Peta fitur tanpa pengguna diturunkan ke Ide");
 check(normalizeAssessment({ checklist: without("features"), start: "path" }).start === "idea", "pengaman: usulan pilihan jalur tanpa fitur turun sampai Ide");
 check(normalizeAssessment({ checklist: allPresent, start: "idea" }).start === "idea", "pengaman: usulan Ide untuk dokumen lengkap tidak dinaikkan");
 
