@@ -10,6 +10,14 @@ From a one-sentence idea (or a PRD or brief you already have) to screen designs,
 | --- | --- |
 | ![The BWA home page in the SMK Telkom Purwokerto edition: the school building at the top, the title, and the box for writing an idea](docs/home.jpg) | ![The BWA home page in the general edition: a feature map drawn in indigo at the top, the title, and the box for writing an idea](docs/home-umum.jpg) |
 
+**[Take the full tour of BWA](docs/TOUR.md)**: 17 pictures from idea to website, with captions.
+
+| Idea | Feature map |
+| --- | --- |
+| [![The Idea stage: directions and clickable choices](docs/tur/03-ide.jpg)](docs/TOUR.md#2-idea) | [![The feature map: modules, features and integrations as a diagram](docs/tur/04-peta-fitur.jpg)](docs/TOUR.md#3-feature-map) |
+| **Tasks for a coding agent** | **Website** |
+| [![The task board with progress and agent activity](docs/tur/07-task.jpg)](docs/TOUR.md#5-tasks-for-a-coding-agent) | [![A library website previewed on the Website screen](docs/tur/10-website.jpg)](docs/TOUR.md#7-website) |
+
 ## What it does
 
 BWA runs three AI agents. Their brain is the coding agent you already use, **Claude Code or Codex**, connected over MCP and running on its own subscription or model, so you need no API key.
@@ -126,7 +134,7 @@ In the Claude app, allow BWA's tools permanently when asked, or a build asks onc
 
 ## Design with BWADesain
 
-![BWADesain: pages and layers on the left, the canvas with screens in the middle, properties on the right, and the request box for the AI at the bottom](docs/desain.jpg)
+![BWADesain: pages and layers on the left, the canvas with screens in the middle, properties on the right, and the request box for the AI at the bottom](docs/tur/12-desain.jpg)
 
 BWADesain is a canvas inside BWA for designing the screens of an app or a website. Start with **Mulai dari desain** (Start from a design) on the home page, or pick **Desain dulu** (Design first) before splitting tasks or making a website. Every path still works without a design.
 
@@ -197,6 +205,7 @@ node --import tsx scripts/website-design-test.mjs # design references, offline f
 node --import tsx scripts/import-test.mjs         # importing PRDs and briefs: readers, references API, agent jobs, assessment
 node --import tsx scripts/design-test.mjs         # BWADesain: documents and commands, components, prototypes, motion, AI jobs, audit, website, export
 node scripts/launch-test.mjs          # start the packaged desktop app from release/ and check it
+node scripts/tour-screenshots.mjs     # retakes the tour pictures (docs/tur) with a throwaway server and browser
 ```
 
 </details>
