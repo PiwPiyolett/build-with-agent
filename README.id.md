@@ -10,6 +10,14 @@ Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke desain layar
 | --- | --- |
 | ![Halaman Utama BWA edisi SMK Telkom Purwokerto: gedung sekolah di bagian atas, judul, dan kotak untuk menulis ide](docs/home.jpg) | ![Halaman Utama BWA edisi umum: peta fitur berwarna indigo di bagian atas, judul, dan kotak untuk menulis ide](docs/home-umum.jpg) |
 
+**[Lihat tur lengkap BWA](docs/TUR.md)**: 17 gambar dari ide sampai website, dengan penjelasan.
+
+| Ide | Peta fitur |
+| --- | --- |
+| [![Tahap Ide: arah pengembangan dan pilihan yang tinggal diklik](docs/tur/03-ide.jpg)](docs/TUR.md#2-ide) | [![Peta fitur: modul, fitur, dan integrasi tersusun seperti diagram](docs/tur/04-peta-fitur.jpg)](docs/TUR.md#3-peta-fitur) |
+| **Task untuk agent coding** | **Website** |
+| [![Papan task dengan progres dan aktivitas agent](docs/tur/07-task.jpg)](docs/TUR.md#5-task-untuk-agent-coding) | [![Pratinjau website perpustakaan di layar Website](docs/tur/10-website.jpg)](docs/TUR.md#7-website) |
+
 ## Fungsinya
 
 BWA menjalankan tiga agent AI. Otaknya adalah agent coding yang sudah kamu pakai, yaitu **Claude Code atau Codex**, yang tersambung lewat MCP dan memakai langganan atau modelnya sendiri. Tidak perlu API key.
@@ -124,7 +132,7 @@ Di aplikasi Claude, izinkan alat BWA secara permanen saat diminta. Kalau tidak, 
 
 ## Mendesain dengan BWADesain
 
-![BWADesain: daftar halaman dan lapisan di kiri, kanvas berisi layar di tengah, properti di kanan, dan kolom permintaan untuk AI di bawah](docs/desain.jpg)
+![BWADesain: daftar halaman dan lapisan di kiri, kanvas berisi layar di tengah, properti di kanan, dan kolom permintaan untuk AI di bawah](docs/tur/12-desain.jpg)
 
 BWADesain adalah kanvas untuk merancang layar aplikasi atau website di dalam BWA. Mulai lewat **Mulai dari desain** di Halaman Utama, atau pilih **Desain dulu** sebelum membagi task atau membuat website. Semua jalur tetap bisa berjalan tanpa desain.
 
@@ -195,6 +203,7 @@ node --import tsx scripts/website-design-test.mjs # referensi desain, huruf tanp
 node --import tsx scripts/import-test.mjs         # impor PRD dan brief: pembaca berkas, API acuan, pekerjaan agen, penilaian
 node --import tsx scripts/design-test.mjs         # BWADesain: dokumen dan perintah, komponen, prototipe, gerak, pekerjaan AI, audit, website, ekspor
 node scripts/launch-test.mjs          # menyalakan aplikasi desktop hasil build dari release/ lalu memeriksanya
+node scripts/tour-screenshots.mjs     # mengambil ulang gambar tur (docs/tur) lewat server dan browser sementara
 ```
 
 </details>

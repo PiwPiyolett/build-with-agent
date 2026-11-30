@@ -3,10 +3,10 @@
 // Two model calls run in parallel for the narrative; the feature scope, tables and diagrams are rendered
 // straight from the topology so the document always matches what the user shaped.
 
-import type { Brief, Priority, Project, TopoNode, Topology } from "../../shared/types.ts";
+import type { BrainProvider, Brief, Priority, Project, TopoNode, Topology } from "../../shared/types.ts";
 import { chatJson, type JsonChatOptions } from "../llm.ts";
 import { referencesFor } from "../references/context.ts";
-import { brainLabel } from "../settings.ts";
+import { brainLabel, getSettings } from "../settings.ts";
 import { asArray, isRecord, pick, str, strList } from "../util.ts";
 import { briefToText, describeSelections } from "./idea.ts";
 import { topologyOutline } from "./topology.ts";
@@ -153,7 +153,7 @@ const TEXT = {
     version: "Versi",
     date: "Tanggal",
     madeWith: "Disusun dengan",
-    madeWithValue: "Build With Agent (Agent 1–3 lewat 9router)",
+    madeWithValue: { mcp: "Build With Agent (Agent 1–3 lewat asisten AI)", "9router": "Build With Agent (Agent 1–3 lewat 9router)" },
     toc: "Daftar isi",
     summary: "Ringkasan",
     background: "Latar belakang dan masalah",
@@ -221,7 +221,7 @@ const TEXT = {
     version: "Version",
     date: "Date",
     madeWith: "Prepared with",
-    madeWithValue: "Build With Agent (Agents 1–3 via 9router)",
+    madeWithValue: { mcp: "Build With Agent (Agents 1–3 via your AI assistant)", "9router": "Build With Agent (Agents 1–3 via 9router)" },
     toc: "Contents",
     summary: "Summary",
     background: "Background and problem",
@@ -344,7 +344,8 @@ function dependencyChart(topology: Topology) {
 
 // ---------- document ----------
 
-export function renderPrd(project: Project, n: Narrative): string {
+/** `provider`: the brain that wrote it, named in the "made with" line (the public build only has "mcp"). */
+export function renderPrd(project: Project, n: Narrative, provider: BrainProvider = "mcp"): string {
   const t = TEXT[n.language];
   const brief = project.brief as Brief;
   const topology = project.topology as Topology;
@@ -520,7 +521,7 @@ export function renderPrd(project: Project, n: Narrative): string {
   return [
     `# PRD · ${brief.name}`,
     brief.oneLiner ? `> ${brief.oneLiner}` : "",
-    `**${t.status}:** ${t.draft} · **${t.version}:** 0.1 · **${t.date}:** ${date} · **${t.madeWith}:** ${t.madeWithValue}`,
+    `**${t.status}:** ${t.draft} · **${t.version}:** 0.1 · **${t.date}:** ${date} · **${t.madeWith}:** ${t.madeWithValue[provider]}`,
     `## ${t.toc}\n\n${numbered.map((s) => `- [${s.heading}](#${headingSlug(s.heading)})`).join("\n")}`,
     ...numbered.map((s) => `## ${s.heading}\n\n${s.body}`),
     `---\n\n_${t.footer(project.prompt.replace(/\s+/g, " ").trim())}_`,
@@ -577,7 +578,7 @@ export async function writePrd(project: Project, run: RunOpts): Promise<{ markdo
   const [strategy, delivery] = await Promise.all([part(STRATEGY_SYSTEM, "a", 0.5), part(DELIVERY_SYSTEM, "b", 0.4)]);
   run.onStatus?.("Menyusun dokumen Markdown…");
   const narrative = normalizeNarrative(strategy, delivery, project.topology as Topology);
-  return { markdown: renderPrd(project, narrative), model: brainLabel("tasks") };
+  return { markdown: renderPrd(project, narrative, getSettings().provider), model: brainLabel("tasks") };
 }
 
 export function prdFileName(project: Project) {
