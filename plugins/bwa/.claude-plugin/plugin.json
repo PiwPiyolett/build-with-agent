@@ -1,7 +1,7 @@
 {
   "name": "bwa",
   "description": "Connect Claude Code to Build With Agent (BWA): be its AI brain from idea to tasks, then build and tick off the tasks. Run /bwa:start in your project folder.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "author": {
     "name": "Ariqo Banyusila Abrar",
     "url": "https://github.com/PiwPiyolett"
