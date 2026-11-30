@@ -1,6 +1,7 @@
 // The rules behind the screens that can be wrong without looking wrong. Pure logic, so no server is needed.
 //   node --import tsx scripts/ui-logic-test.mjs
 
+import { agentWaitView } from "../src/lib/agentWait.ts";
 import { nextGlowSpot } from "../src/lib/glow.ts";
 import { projectProgress } from "../src/lib/projectProgress.ts";
 import { parseHash } from "../src/lib/router.ts";
@@ -185,6 +186,22 @@ check(pasteAsAttachment("c".repeat(1500), ["Teks tempelan.txt"])?.name === "Teks
 check(projectPromptFor("  aplikasi kas kelas  ", [{ name: "PRD.docx" }]) === "aplikasi kas kelas", "nama proyek dari ide yang diketik, kalau ada");
 check(projectPromptFor("", [{ name: "PRD Toko Kue.docx" }, { name: "gaya.png" }]) === "PRD Toko Kue", "tanpa ide yang diketik: nama proyek dari berkas pertama, tanpa ekstensi");
 check(projectPromptFor(" ", []) === "", "tanpa ide dan tanpa berkas: kosong, jadi tombol mulai tetap mati");
+
+// ---------- the agent overlay: what it says while waiting, and when it offers to connect an assistant ----------
+
+const wait = (over) => agentWaitView({ mcp: true, standby: true, failed: false, waitedLong: false, received: false, ...over });
+let w = wait({ standby: false });
+check(w.title === "Menunggu asisten AI" && w.offerConnect, "tanpa asisten siaga: langsung bilang menunggu asisten, bukan agent sedang bekerja");
+check(/belum terhubung/.test(w.note ?? "") && /\/bwa/.test(w.note ?? "") && !/1 sampai 3 menit/.test(w.note ?? ""), "tanpa asisten siaga: cara menghubungkan, tanpa janji 1 sampai 3 menit");
+w = wait({});
+check(w.title === "Agent sedang bekerja" && !w.offerConnect && w.note === null, "asisten siaga, baru mulai: tanpa catatan dan tanpa tombol hubungkan");
+check(/1 sampai 3 menit/.test(wait({ waitedLong: true }).note ?? ""), "asisten siaga, lama belum ada jawaban: catatan 1 sampai 3 menit");
+check(wait({ waitedLong: true, received: true }).note === null, "jawaban sudah mengalir: catatan tunggu hilang");
+w = wait({ failed: true, standby: false });
+check(w.title === "Agent berhenti" && w.offerConnect, "berhenti karena tidak ada asisten: ada tombol Hubungkan asisten AI");
+check(!wait({ failed: true }).offerConnect, "berhenti padahal asisten siaga (misalnya timeout): tanpa tombol hubungkan");
+w = agentWaitView({ mcp: false, standby: false, failed: false, waitedLong: true, received: false });
+check(w.title === "Agent sedang bekerja" && !w.offerConnect && /30 sampai 90 detik/.test(w.note ?? ""), "mode 9router tidak pernah menawarkan menghubungkan asisten");
 
 console.log(failures ? `\n${failures} gagal` : "\nsemua lolos");
 process.exit(failures ? 1 : 0);
