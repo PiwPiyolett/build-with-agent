@@ -2,11 +2,13 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-From a one-sentence idea (or a PRD or brief you already have) to screen designs, tasks that a coding agent builds and ticks off, a PRD you can share, or a website you preview and revise by clicking on it. The default build is themed for SMK Telkom Purwokerto; a general edition without the school's branding can be built too (see For developers).
+From a one-sentence idea (or a PRD or brief you already have) to screen designs, tasks that a coding agent builds and ticks off, a PRD you can share, or a website you preview and revise by clicking on it. BWA comes in two editions from the same code: one themed for SMK Telkom Purwokerto, and a general edition without the school's branding (see For developers).
 
 **[Download the latest version](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** for Windows, macOS, or Linux. BWA is free and runs on your own computer.
 
-![The BWA home page: the SMK Telkom Purwokerto building at the top, the title, and the box for writing an idea](docs/home.jpg)
+| SMK Telkom Purwokerto edition | General edition |
+| --- | --- |
+| ![The BWA home page in the SMK Telkom Purwokerto edition: the school building at the top, the title, and the box for writing an idea](docs/home.jpg) | ![The BWA home page in the general edition: a feature map drawn in indigo at the top, the title, and the box for writing an idea](docs/home-umum.jpg) |
 
 ## What it does
 

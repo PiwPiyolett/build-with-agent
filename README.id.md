@@ -2,11 +2,13 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke desain layar, task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. Versi bawaan bertema SMK Telkom Purwokerto; edisi umum tanpa merek sekolah juga bisa dibangun (lihat Untuk pengembang).
+Dari satu kalimat ide (atau PRD dan brief yang sudah kamu punya) ke desain layar, task yang dikerjakan dan dicentang agent coding, PRD yang siap dibagikan, atau website yang bisa kamu lihat dan revisi dengan mengkliknya. BWA hadir dalam dua edisi dari kode yang sama: edisi bertema SMK Telkom Purwokerto, dan edisi umum tanpa merek sekolah (lihat Untuk pengembang).
 
 **[Unduh versi terbaru](https://github.com/PiwPiyolett/build-with-agent/releases/latest)** untuk Windows, macOS, atau Linux. BWA gratis dan berjalan di komputermu sendiri.
 
-![Halaman Utama BWA: gedung SMK Telkom Purwokerto di bagian atas, judul, dan kotak untuk menulis ide](docs/home.jpg)
+| Edisi SMK Telkom Purwokerto | Edisi umum |
+| --- | --- |
+| ![Halaman Utama BWA edisi SMK Telkom Purwokerto: gedung sekolah di bagian atas, judul, dan kotak untuk menulis ide](docs/home.jpg) | ![Halaman Utama BWA edisi umum: peta fitur berwarna indigo di bagian atas, judul, dan kotak untuk menulis ide](docs/home-umum.jpg) |
 
 ## Fungsinya
 
